@@ -2,7 +2,8 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
 const { ROLES } = require('../lib/roles');
-const { closeConnection } = require('../lib/db-wrapper');
+const { DATA_DIR } = require('../lib/data-dir');
+const { closeConnection, getDatabasePath } = require('../lib/db-wrapper');
 const { initializeDatabase } = require('../lib/db');
 const {
     createTestUser,
@@ -10,7 +11,7 @@ const {
     createTestCategory
 } = require('./helpers');
 
-const TEST_DB_PATH = path.join(__dirname, '..', 'data', 'tahprod.test.db');
+const TEST_DB_PATH = getDatabasePath();
 
 async function createTestDatabase() {
     const dataDir = path.dirname(TEST_DB_PATH);
@@ -87,7 +88,7 @@ async function loadGoogleOAuthConfig() {
             driveFolderId: null
         };
 
-        const prodDbPath = path.join(__dirname, '..', 'data', 'tahprod.db');
+        const prodDbPath = path.join(DATA_DIR, 'tahprod.db');
         if (fs.existsSync(prodDbPath)) {
             const prodDb = new sqlite3.Database(prodDbPath);
             try {

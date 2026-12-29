@@ -1,0 +1,14 @@
+# DRAFT: rak cannot deploy yet, and its manifest format may change.
+# The current version of rak refuses the [build] and [health] tables.
+version = 1
+
+[build]
+run = "./deploy/build.sh"
+
+[process.web]
+run = "exec env LISTEN_HOST=127.0.0.1 .node/bin/node server.js"
+http = true
+
+[health]
+path = "/health"
+timeout = 30

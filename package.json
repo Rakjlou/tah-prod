@@ -10,7 +10,7 @@
         "test:integration": "test -f .env && NODE_ENV=test node --env-file=.env --test test/google-integration.test.js || NODE_ENV=test node --test test/google-integration.test.js",
         "start": "test -f .env && node --env-file=.env server.js || node server.js",
         "install-db": "test -f .env && node --env-file=.env install.js || node install.js",
-        "postinstall": "test -d data || npm run install-db"
+        "postinstall": "test -d \"${DATA_DIR:-data}\" || npm run install-db"
     },
     "author": "Noé Sierra Velasquez",
     "license": "ISC",

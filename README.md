@@ -42,6 +42,17 @@ npm start
 
 Visit `http://localhost:3000` and login with the admin account created during installation.
 
+## Deployment
+
+- `PORT`: port to listen on (default: 3000).
+- `LISTEN_HOST`: address to listen on (default: all interfaces). Use `127.0.0.1` behind a reverse proxy.
+- `DATA_DIR`: directory of the SQLite databases, the only place the app writes to (default: `./data`). It must exist.
+- `GET /health`: returns 200 when the server and its database respond, 503 otherwise. No login required.
+- Keep `ENCRYPTION_KEY` when moving the app: it encrypts the stored Google token. With another key, an admin has to authenticate with Google again.
+- To copy the database, stop the app and copy `tahprod.db` with its `-wal` file.
+
+`rak.toml` and `deploy/build.sh` are a draft for [rak](https://github.com/Rakjlou/nginx-site/pull/2), whose deployment step does not exist yet. The build script installs its own Node.js in `.node/`.
+
 ## First-time Setup
 
 1. Configure Google OAuth credentials in the Config section
