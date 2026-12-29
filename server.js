@@ -2,6 +2,8 @@ const express = require('express');
 const session = require('express-session');
 const SQLiteStore = require('connect-sqlite3')(session);
 const path = require('path');
+const { DATA_DIR } = require('./lib/data-dir');
+const { getOne } = require('./lib/db-wrapper');
 const { setLocals } = require('./lib/middleware');
 const { flashMiddleware, notFoundHandler, errorHandler } = require('./lib/error-handler');
 
@@ -20,6 +22,7 @@ const adminInvoicesRoutes = require('./routes/admin-invoices');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const LISTEN_HOST = process.env.LISTEN_HOST || undefined; // undefined: all interfaces
 if (!process.env.SESSION_SECRET && process.env.NODE_ENV !== 'test') {
     throw new Error('SESSION_SECRET environment variable is required');
 }
@@ -38,16 +41,28 @@ app.use('/vendor/jspdf', express.static(path.join(__dirname, 'node_modules/jspdf
 app.use('/vendor/jspdf-autotable', express.static(path.join(__dirname, 'node_modules/jspdf-autotable/dist')));
 app.use('/css/rakui.css', express.static(path.join(__dirname, 'node_modules/rakui-css/dist/rakui.css')));
 
+// Health check for the deployment tool: before the session middleware, so that
+// it needs no login and creates no session
+app.get('/health', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        await getOne('SELECT 1 FROM users LIMIT 1');
+        res.json({ status: 'ok' });
+    } catch (error) {
+        console.error('Health check failed:', error);
+        res.status(503).json({ status: 'error' });
+    }
+});
+
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 
 // Session configuration
-const SESSIONS_DB_DIR = path.join(__dirname, 'data');
 const SESSIONS_DB_NAME = 'sessions.db';
 
 const sessionStore = new SQLiteStore({
     db: SESSIONS_DB_NAME,
-    dir: SESSIONS_DB_DIR
+    dir: DATA_DIR
 });
 
 app.use(session({
@@ -103,7 +118,12 @@ if (require.main === module) {
     initializeDatabase()
         .then(() => enableWAL())
         .then(() => {
-            app.listen(PORT, () => {
+            // Express 5 also calls this back when the port cannot be opened
+            app.listen(PORT, LISTEN_HOST, (err) => {
+                if (err) {
+                    console.error('Failed to start server:', err);
+                    process.exit(1);
+                }
                 console.log(`Server running on http://localhost:${PORT}`);
             });
         }).catch(err => {

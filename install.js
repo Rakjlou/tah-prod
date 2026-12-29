@@ -1,7 +1,7 @@
 const readline = require('readline');
 const fs = require('fs');
-const path = require('path');
 const { initializeDatabase, createUser, setConfig, getConfig, getAllUsers, getUserByUsername } = require('./lib/db');
+const { DATA_DIR } = require('./lib/data-dir');
 const { hashPassword } = require('./lib/auth');
 const { ROLES } = require('./lib/roles');
 
@@ -60,9 +60,8 @@ async function install() {
     console.log('');
 
     try {
-        const dataDir = path.join(__dirname, 'data');
-        if (!fs.existsSync(dataDir)) {
-            fs.mkdirSync(dataDir, { recursive: true });
+        if (!fs.existsSync(DATA_DIR)) {
+            fs.mkdirSync(DATA_DIR, { recursive: true });
             console.log('Created data directory');
         }
 

@@ -14,6 +14,7 @@
 data/
 
 # Node.js
+.node/
 node_modules/
 
 # Logs
