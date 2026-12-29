@@ -53,6 +53,19 @@ Visit `http://localhost:3000` and login with the admin account created during in
 
 `rak.toml` and `deploy/build.sh` are a draft for [rak](https://github.com/Rakjlou/nginx-site/pull/2), whose deployment step does not exist yet. The build script installs its own Node.js in `.node/`.
 
+## Next version
+
+The rewrite lives in `src/` and needs Node.js 26. `npm start` still runs the current version.
+
+```bash
+npm run next         # start the new version
+npm run next:admin   # create an admin account
+npm run next:check   # check the types
+npm run next:test    # run its tests
+```
+
+It uses the same `.env` and the same `tahprod.db`. The first start copies the database to `backups/` in the data directory, then updates it. The current version can still use the updated database.
+
 ## First-time Setup
 
 1. Configure Google OAuth credentials in the Config section

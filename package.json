@@ -10,13 +10,18 @@
         "test:integration": "test -f .env && NODE_ENV=test node --env-file=.env --test test/google-integration.test.js || NODE_ENV=test node --test test/google-integration.test.js",
         "start": "test -f .env && node --env-file=.env server.js || node server.js",
         "install-db": "test -f .env && node --env-file=.env install.js || node install.js",
-        "postinstall": "test -d \"${DATA_DIR:-data}\" || npm run install-db"
+        "postinstall": "test -d \"${DATA_DIR:-data}\" || npm run install-db",
+        "next": "node --env-file-if-exists=.env src/main.ts",
+        "next:admin": "node --env-file-if-exists=.env src/cli/create-admin.ts",
+        "next:check": "tsc -p src",
+        "next:test": "node --test 'src/tests/*.test.ts'"
     },
     "author": "Noé Sierra Velasquez",
     "license": "ISC",
     "description": "",
     "dependencies": {
         "bcrypt": "^6.0.0",
+        "bcryptjs": "^3.0.3",
         "connect-sqlite3": "^0.9.16",
         "ejs": "^3.1.10",
         "express": "^5.1.0",
@@ -31,6 +36,12 @@
         "sqlite3": "^5.1.7"
     },
     "devDependencies": {
-        "supertest": "^7.1.4"
+        "@types/express": "^5.0.6",
+        "@types/express-session": "^1.19.0",
+        "@types/node": "^26.6.12",
+        "@types/supertest": "^7.2.1",
+        "fast-check": "^5.0.1",
+        "supertest": "^7.1.4",
+        "typescript": "^7.1.2"
     }
 }

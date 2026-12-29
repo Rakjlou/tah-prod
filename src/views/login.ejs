@@ -1,0 +1,14 @@
+<form class="panel narrow" method="post" action="/connexion">
+    <h1>Connexion</h1>
+    <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
+    <input type="hidden" name="suite" value="<%= next %>">
+    <label class="field">
+        Identifiant
+        <input name="username" value="<%= username %>" autocomplete="username" autocapitalize="none" required <%= username ? '' : 'autofocus' %>>
+    </label>
+    <label class="field">
+        Mot de passe
+        <input name="password" type="password" autocomplete="current-password" required <%= username ? 'autofocus' : '' %>>
+    </label>
+    <button class="button primary">Se connecter</button>
+</form>
