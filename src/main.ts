@@ -1,0 +1,26 @@
+import path from 'node:path';
+import { createApp } from './app.ts';
+import { loadConfig } from './config.ts';
+import { Database } from './db/database.ts';
+import { openDatabase } from './db/open.ts';
+
+const config = loadConfig(process.env);
+const db = openDatabase(config.dataDir);
+const sessionDb = new Database(path.join(config.dataDir, 'sessions.db'));
+const app = createApp({ db, sessionDb, ...config });
+
+const onListen = (error?: Error) => {
+    if (error) throw error;
+    console.log(`Tah Prod écoute sur le port ${config.port}`);
+};
+const server = config.host ? app.listen(config.port, config.host, onListen) : app.listen(config.port, onListen);
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+        server.close(() => {
+            sessionDb.close();
+            db.close();
+        });
+        server.closeIdleConnections();
+    });
+}

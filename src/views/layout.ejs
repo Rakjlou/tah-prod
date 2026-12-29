@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title><%= title %> · Tah Prod</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/">Tah Prod</a>
+        <% if (account) { %>
+            <form class="session" method="post" action="/deconnexion">
+                <span class="session-name"><%= account.username %></span>
+                <button class="button quiet">Se déconnecter</button>
+            </form>
+        <% } %>
+    </header>
+    <main>
+        <% for (const message of flash) { %>
+            <p class="notice <%= message.kind %>" role="<%= message.kind === 'error' ? 'alert' : 'status' %>"><%= message.text %></p>
+        <% } %>
+        <%- body %>
+    </main>
+</body>
+</html>

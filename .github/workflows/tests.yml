@@ -1,0 +1,37 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  current:
+    name: Version actuelle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      # Le script postinstall du projet pose des questions dans le terminal
+      - run: npm ci --ignore-scripts && npm rebuild sqlite3 bcrypt
+      - run: mkdir -p data && npm test
+
+  next:
+    name: Nouvelle version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      # Certains tests partent du schéma et des mots de passe de la version actuelle
+      - run: npm ci --ignore-scripts && npm rebuild sqlite3 bcrypt
+      - run: npm run next:check
+      - run: npm run next:test
