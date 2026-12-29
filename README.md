@@ -24,7 +24,7 @@ Then open `http://localhost:3000`.
 | --- | --- |
 | `npm start` | Start the server |
 | `npm run create-admin` | Create an admin account |
-| `npm run audit -- copy-of-tahprod.db` | Look for inconsistent bank links, without changing anything |
+| `npm run audit -- copy-of-tahprod.db` | Show balances and counts, and look for inconsistent bank links, without changing anything |
 | `npm run import-drive -- folder` | Bring back receipts from Google Drive (see below) |
 | `npm run check` | Check the types |
 | `npm test` | Run the tests |
@@ -52,16 +52,22 @@ Everything lives in the data directory (`DATA_DIR`, default `./data`):
 
 `GET /health` returns 200 when the server and its database respond.
 
-`rak.toml` and `deploy/build.sh` are a draft for [rak](https://github.com/Rakjlou/nginx-site/pull/2). The build script installs its own Node.js in `.node/`.
+## Deployment with rak
+
+`rak.toml` and `deploy/build.sh` follow the manifest of [rak](https://github.com/Rakjlou/nginx-site/blob/main/rak/README.md). The build installs its own Node.js in `.node/`. It never touches the data: the database is updated when the application starts, after a copy to `backups/`.
+
+- Secrets file: `SESSION_SECRET` is required. `QONTO_API_LOGIN` and `QONTO_API_SECRET` are optional, since the key can be saved in the settings page. Nothing else is needed: rak provides `PORT` and `DATA_DIR`, and `rak.toml` sets `LISTEN_HOST`.
+- One request can carry 5 files of 15 MB, below the 100 MB limit of rak.
+- `rak rollback` restores the code, not the data.
 
 ## Moving from version 1
 
 Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
 
-1. Rehearse on a copy of the data directory: `npm run audit -- path/to/copy/tahprod.db`, then start with `DATA_DIR=path/to/copy`.
+1. Rehearse on a copy of the data directory: run `npm run audit -- path/to/copy/tahprod.db`, start with `DATA_DIR=path/to/copy`, then run the audit again. The balances and the counts must be the same.
 2. Stop version 1 and copy its data directory.
 3. Install Node.js 26 and this version, and keep the same `.env`. `ENCRYPTION_KEY` and `GOOGLE_*` are no longer used.
-4. Start. The database is updated, and the PDF of invoices already issued is generated once with the current settings, then kept.
+4. Start. The database is updated by itself, there is no command to run, and the PDF of invoices already issued is generated once with the current settings, then kept.
 5. In Google Drive, download the root folder of Tah Prod and unzip every archive into one folder. Run `npm run import-drive -- folder` to see what would be imported, then again with `--appliquer`. Nothing is deleted, in Drive or on the server, and it can be run again.
 6. In "Virements", assign the transfers that matter and set the older ones aside.
 

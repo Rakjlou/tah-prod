@@ -30,7 +30,8 @@ curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" "$url/SHASUMS256.txt"
 
 rm -rf .node
 mkdir .node
-tar -xzf "$tmp/$archive" -C .node --strip-components=1
+# The C headers are only useful to compile native modules, and there are none
+tar -xzf "$tmp/$archive" -C .node --strip-components=1 --exclude="*/include"
 PATH="$PWD/.node/bin:$PATH"
 export PATH npm_config_cache="$tmp/npm"
 

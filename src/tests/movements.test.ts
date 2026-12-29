@@ -125,7 +125,7 @@ describe('Saisie d\'un mouvement', () => {
             .field(fields())
             .attach('documents', Buffer.alloc(20 * 1024 * 1024 + 1), 'gros.pdf')
             .expect(413);
-        assert.match(page.text, /20 Mo/);
+        assert.match(page.text, /15 Mo/);
         assert.deepEqual(files(), []);
         assert.deepEqual(listMovements(test.db, band), []);
     });
