@@ -1,4 +1,5 @@
 import type { Database } from '../db/database.ts';
+import { UserError } from '../user-error.ts';
 
 /** Valeurs stockées dans users.role, combinables. */
 export const ROLE = { admin: 1, band: 2 } as const;
@@ -66,16 +67,50 @@ export function findAccount(db: Database, kind: AccountKind, id: number): Accoun
     return toAccount(kind, db.get(`${SELECT[kind]} WHERE ${alias}.id = ?`, id));
 }
 
+/** À appeler dans la même transaction que la création du compte. */
+export function requireFreeUsername(db: Database, username: string): void {
+    if (findAccountByUsername(db, username)) {
+        throw new UserError(409, `L'identifiant « ${username} » est déjà pris.`);
+    }
+}
+
+export function setPassword(db: Database, account: Pick<Account, 'kind' | 'id'>, passwordHash: string): void {
+    const table = account.kind === 'user' ? 'users' : 'band_credentials';
+    db.run(`UPDATE ${table} SET password = ? WHERE id = ?`, passwordHash, account.id);
+}
+
+export function listAdmins(db: Database): { id: number; username: string }[] {
+    return db.all('SELECT id, username FROM users WHERE role & ? ORDER BY username', ROLE.admin);
+}
+
 export function createAdmin(db: Database, username: string, passwordHash: string): number {
     return db.transaction(() => {
-        if (findAccountByUsername(db, username)) {
-            throw new Error(`L'identifiant « ${username} » est déjà pris`);
-        }
+        requireFreeUsername(db, username);
         return db.run(
             'INSERT INTO users (username, password, role) VALUES (?, ?, ?)',
             username,
             passwordHash,
             ROLE.admin
         ).id;
+    });
+}
+
+/**
+ * Un compte cité dans l'historique (validation, lien bancaire) perd ses droits
+ * mais reste dans la base, pour qu'on sache toujours qui a fait quoi.
+ */
+export function removeAdmin(db: Database, id: number): void {
+    db.transaction(() => {
+        const isCited = db.get(
+            `SELECT 1 WHERE EXISTS (SELECT 1 FROM transactions WHERE validated_by = ?1)
+                 OR EXISTS (SELECT 1 FROM qonto_transaction_links WHERE linked_by = ?1)
+                 OR EXISTS (SELECT 1 FROM bands WHERE user_id = ?1)`,
+            id
+        );
+        if (isCited) {
+            db.run('UPDATE users SET role = role & ~? WHERE id = ?', ROLE.admin, id);
+        } else {
+            db.run('DELETE FROM users WHERE id = ?', id);
+        }
     });
 }

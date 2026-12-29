@@ -17,7 +17,18 @@ export interface Migration {
  * qu'ajouter : l'ancien code doit continuer à lire et écrire la base.
  */
 export const MIGRATIONS: readonly Migration[] = [
-    { name: 'schema-initial', up: createBaseline }
+    { name: 'schema-initial', up: createBaseline },
+    {
+        name: 'groupes-et-mouvements',
+        up: (db) =>
+            db.exec(`
+                ALTER TABLE bands ADD COLUMN archived_at TEXT;
+                -- Identifiant de la personne qui a saisi le mouvement, gardé même si son compte disparaît
+                ALTER TABLE transactions ADD COLUMN author TEXT;
+                -- Nom du fichier dans le dossier documents/ ; vide pour un fichier resté dans Google Drive
+                ALTER TABLE transaction_documents ADD COLUMN stored_name TEXT;
+            `)
+    }
 ];
 
 const DEFAULT_CATEGORIES = [

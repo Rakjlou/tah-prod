@@ -114,6 +114,18 @@ describe('Migrations', () => {
         assert.equal(fs.readdirSync(path.join(dir, 'backups')).length, 1);
     });
 
+    it("laisse la version 1 écrire dans la base mise à jour", () => {
+        createLegacySchema();
+        migrate(db, null);
+        const user = addAdmin(db);
+        // Requêtes de lib/db/*.js
+        db.run('INSERT INTO bands (name, email, user_id, folder_id, accounting_spreadsheet_id, invoices_folder_id) VALUES (?, ?, ?, ?, ?, ?)', 'Orage', 'o', user, null, null, null);
+        db.run("INSERT INTO transaction_categories (name, type) VALUES ('Autre', 'both')");
+        db.run('INSERT INTO transactions (band_id, type, amount, category_id, description, transaction_date) VALUES (1, ?, ?, 1, ?, ?)', 'income', 12.5, 'x', null);
+        db.run("INSERT INTO transaction_documents (transaction_id, drive_file_id, filename) VALUES (1, 'drive', 'a.pdf')");
+        assert.equal(db.all('SELECT * FROM transaction_documents').length, 1);
+    });
+
     it('annule entièrement une migration qui échoue', () => {
         migrate(db, null);
         const broken = [
@@ -139,6 +151,7 @@ describe('Migrations', () => {
 
     it('refuse de démarrer sur une base ancienne à qui il manque des colonnes', () => {
         createLegacySchema();
+        migrate(db, null);
         assert.deepEqual(missingColumns(db), []);
         db.exec('ALTER TABLE qonto_transaction_links DROP COLUMN allocated_amount');
         assert.deepEqual(missingColumns(db), ['qonto_transaction_links.allocated_amount']);

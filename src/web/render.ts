@@ -11,8 +11,9 @@ export function renderPage(res: Response, view: string, data: PageData): void {
     const flash = res.req.session?.flash ?? [];
     if (flash.length > 0) delete res.req.session.flash;
 
-    // `account` manque si la requête a été refusée avant la lecture de la session
-    const locals = { ...res.locals, account: res.locals.account ?? null, ...data, flash };
+    // Le compte et le menu manquent si la requête a été refusée avant leur lecture
+    const { account = null, currentBand = null, bandChoices = [] } = res.locals;
+    const locals = { section: null, ...data, account, currentBand, bandChoices, flash };
     res.render(view, locals, (error, body) => {
         if (error) return res.req.next!(error);
         res.render('layout', { ...locals, body });

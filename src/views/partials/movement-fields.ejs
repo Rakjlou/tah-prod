@@ -1,0 +1,22 @@
+<%# locked : le montant et le sens viennent d'un virement lié %>
+<% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
+<fieldset class="choice" <%= locked ? 'disabled' : '' %>>
+    <legend>Sens</legend>
+    <label><input type="radio" name="type" value="expense" <%= form.type === 'expense' ? 'checked' : '' %> required> Dépense</label>
+    <label><input type="radio" name="type" value="income" <%= form.type === 'income' ? 'checked' : '' %>> Recette</label>
+</fieldset>
+<div class="fields">
+    <label class="field">Montant
+        <input name="amount" inputmode="decimal" placeholder="0,00" value="<%= form.amount %>" autocomplete="off" required <%= locked ? 'disabled' : '' %>>
+    </label>
+    <label class="field">Catégorie
+        <select name="category" required data-category>
+            <option value="">Choisir</option>
+            <% for (const category of categories) { %>
+                <option value="<%= category.id %>" data-type="<%= category.type %>" <%= String(category.id) === form.category ? 'selected' : '' %>><%= category.name %></option>
+            <% } %>
+        </select>
+    </label>
+    <label class="field">Date <input name="day" type="date" value="<%= form.day %>"></label>
+    <label class="field wide">Description <input name="description" value="<%= form.description %>" maxlength="500" required></label>
+</div>

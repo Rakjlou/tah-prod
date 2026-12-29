@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import { HttpError } from './errors.ts';
+import { UserError } from '../user-error.ts';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -27,7 +27,7 @@ export const rejectCrossSiteWrites: RequestHandler = (req, _res, next) => {
     const origin = req.get('origin');
     const allowed = site ? site === 'same-origin' || site === 'none' : !origin || hostOf(origin) === req.get('host');
 
-    if (!allowed) throw new HttpError(403, 'Cette action doit être faite depuis Tah Prod.');
+    if (!allowed) throw new UserError(403, 'Cette action doit être faite depuis Tah Prod.');
     next();
 };
 

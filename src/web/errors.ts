@@ -1,18 +1,10 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { MulterError } from 'multer';
+import { UserError } from '../user-error.ts';
 import { renderPage } from './render.ts';
 
-/** Erreur dont le message est destiné à la personne qui utilise le site. */
-export class HttpError extends Error {
-    readonly status: number;
-
-    constructor(status: number, message: string) {
-        super(message);
-        this.status = status;
-    }
-}
-
 export const notFound: RequestHandler = () => {
-    throw new HttpError(404, "Cette page n'existe pas.");
+    throw new UserError(404, "Cette page n'existe pas.");
 };
 
 export const handleError: ErrorRequestHandler = (error, _req, res, next) => {
@@ -25,7 +17,11 @@ export const handleError: ErrorRequestHandler = (error, _req, res, next) => {
 };
 
 function describe(error: unknown): { status: number; message: string } {
-    if (error instanceof HttpError) return { status: error.status, message: error.message };
+    if (error instanceof UserError) return { status: error.status, message: error.message };
+
+    if (error instanceof MulterError) {
+        return { status: 413, message: 'Envoie 10 fichiers au plus, de 20 Mo chacun au maximum.' };
+    }
 
     // Erreurs d'Express sur une requête mal formée ou trop grosse
     const status = (error as { status?: unknown } | null)?.status;

@@ -1,0 +1,12 @@
+<h1>Mon compte</h1>
+<p>Connecté en tant que <strong><%= account.username %></strong>.</p>
+<form method="post" action="/deconnexion"><button class="button">Se déconnecter</button></form>
+
+<h2>Changer de mot de passe</h2>
+<form class="panel stacked" method="post" action="/compte/mot-de-passe">
+    <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
+    <label class="field">Mot de passe actuel <input name="current" type="password" autocomplete="current-password" required></label>
+    <label class="field">Nouveau mot de passe <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label class="field">Le même, une seconde fois <input name="confirmation" type="password" minlength="10" autocomplete="new-password" required></label>
+    <button class="button primary">Enregistrer</button>
+</form>

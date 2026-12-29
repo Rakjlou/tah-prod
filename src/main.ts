@@ -7,7 +7,7 @@ import { openDatabase } from './db/open.ts';
 const config = loadConfig(process.env);
 const db = openDatabase(config.dataDir);
 const sessionDb = new Database(path.join(config.dataDir, 'sessions.db'));
-const app = createApp({ db, sessionDb, ...config });
+const app = createApp({ db, sessionDb, documentsDir: path.join(config.dataDir, 'documents'), ...config });
 
 const onListen = (error?: Error) => {
     if (error) throw error;

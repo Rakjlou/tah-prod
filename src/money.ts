@@ -32,8 +32,9 @@ export function parseEuros(input: string): Cents | null {
     return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
 
-const euroFormat = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const signedEuros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
 
-export function formatEuros(cents: Cents): string {
-    return euroFormat.format(eurosFromCents(cents));
+export function formatEuros(cents: Cents, withSign = false): string {
+    return (withSign ? signedEuros : euros).format(eurosFromCents(cents));
 }
