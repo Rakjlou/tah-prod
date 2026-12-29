@@ -25,6 +25,12 @@ export function isDay(value: string): boolean {
     return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+export function addDays(day: string, count: number): string {
+    const date = new Date(`${day}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + count);
+    return date.toISOString().slice(0, 10);
+}
+
 export function formatDay(day: string | null): string {
     return day ? longDay.format(new Date(`${day}T00:00:00Z`)) : 'Sans date';
 }

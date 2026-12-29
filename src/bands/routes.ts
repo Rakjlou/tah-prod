@@ -3,6 +3,7 @@ import { findAccount, setPassword, type Account } from '../auth/accounts.ts';
 import { generatePassword, hashPassword } from '../auth/passwords.ts';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
+import type { QontoInvoices } from '../invoices/qonto-invoices.ts';
 import { invoiceRoutes } from '../invoices/routes.ts';
 import { movementRoutes } from '../movements/routes.ts';
 import { UserError } from '../user-error.ts';
@@ -22,7 +23,7 @@ import {
     setArchived
 } from './bands.ts';
 
-export function bandRoutes(db: Database, documents: DocumentStore): Router {
+export function bandRoutes(db: Database, documents: DocumentStore, qontoInvoices: QontoInvoices): Router {
     const router = Router();
 
     router.get('/', requireAdmin, (_req, res) => {
@@ -53,7 +54,7 @@ export function bandRoutes(db: Database, documents: DocumentStore): Router {
     });
 
     router.use('/:bandId/mouvements', openBand(db), refuseWritesWhenArchived, movementRoutes(db, documents));
-    router.use('/:bandId/factures', openBand(db), refuseWritesWhenArchived, invoiceRoutes(db, documents));
+    router.use('/:bandId/factures', openBand(db), refuseWritesWhenArchived, invoiceRoutes(db, documents, qontoInvoices));
     router.use('/:bandId/acces', openBand(db), requireAdmin, accessRoutes(db));
     return router;
 }

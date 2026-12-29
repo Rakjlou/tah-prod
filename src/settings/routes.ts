@@ -1,15 +1,15 @@
 import { Router, type Request } from 'express';
-import type { QontoSync } from '../bank/sync.ts';
 import type { Database } from '../db/database.ts';
 import { createCategory, deleteCategory, listCategories } from '../movements/movements.ts';
+import type { QontoClient } from '../qonto/client.ts';
 import { UserError } from '../user-error.ts';
 import { requireAdmin } from '../web/access.ts';
 import { field, idParam, rawField } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
-import { getAssociation, isIban, isSiret, saveAssociation, type Association } from './settings.ts';
+import { getInvoiceSettings, saveInvoiceSettings, VAT_EXEMPTIONS, type InvoiceSettings } from './settings.ts';
 
-export function settingsRoutes(db: Database, sync: QontoSync): Router {
+export function settingsRoutes(db: Database, qonto: QontoClient): Router {
     const router = Router();
     router.use(requireAdmin);
 
@@ -17,14 +17,15 @@ export function settingsRoutes(db: Database, sync: QontoSync): Router {
         renderPage(res, 'settings', {
             title: 'Réglages',
             section: 'settings',
-            association: getAssociation(db),
-            qontoLogin: sync.login,
+            invoiceSettings: getInvoiceSettings(db),
+            vatExemptions: VAT_EXEMPTIONS,
+            qontoLogin: qonto.login,
             categories: listCategories(db)
         });
     });
 
-    router.post('/association', (req, res) => {
-        saveAssociation(db, readAssociation(req));
+    router.post('/factures', (req, res) => {
+        saveInvoiceSettings(db, readInvoiceSettings(req));
         flash(req, 'success', 'Réglages enregistrés. Les factures déjà émises ne changent pas.');
         res.redirect(303, '/reglages');
     });
@@ -33,7 +34,7 @@ export function settingsRoutes(db: Database, sync: QontoSync): Router {
         const login = field(req, 'login');
         const secret = rawField(req, 'secret').trim();
         if (!login || !secret) throw new UserError(422, "Indique l'identifiant et la clé secrète.");
-        await sync.changeKey({ login, secret });
+        await qonto.changeKey({ login, secret });
         flash(req, 'success', 'Qonto accepte cette clé, elle est enregistrée.');
         res.redirect(303, '/reglages');
     });
@@ -57,25 +58,17 @@ export function settingsRoutes(db: Database, sync: QontoSync): Router {
     return router;
 }
 
-function readAssociation(req: Request): Association {
-    const association: Association = {
-        name: field(req, 'name'),
-        address: field(req, 'address'),
-        siret: field(req, 'siret'),
+function readInvoiceSettings(req: Request): InvoiceSettings {
+    const settings: InvoiceSettings = {
+        vatExemption: field(req, 'vatExemption'),
         vatMention: field(req, 'vatMention'),
-        iban: field(req, 'iban').toUpperCase(),
-        bic: field(req, 'bic').toUpperCase(),
-        bankName: field(req, 'bankName'),
-        footer: field(req, 'footer'),
-        invoicePrefix: field(req, 'invoicePrefix'),
-        paymentDelayDays: field(req, 'paymentDelayDays'),
-        latePenaltyRate: field(req, 'latePenaltyRate')
+        paymentDays: field(req, 'paymentDays')
     };
-    if (association.siret && !isSiret(association.siret)) throw new UserError(422, 'Un SIRET compte 14 chiffres.');
-    if (association.iban && !isIban(association.iban)) throw new UserError(422, "Cet IBAN n'est pas valide : vérifie la saisie.");
-    if (!/^[A-Za-z0-9-]{1,20}$/.test(association.invoicePrefix)) {
-        throw new UserError(422, 'Le début des numéros de facture ne peut contenir que des lettres, des chiffres et des tirets.');
+    if (!Object.hasOwn(VAT_EXEMPTIONS, settings.vatExemption)) throw new UserError(422, "Choisis le motif d'absence de TVA.");
+    if (!settings.vatExemption && !settings.vatMention) throw new UserError(422, 'Écris la mention de TVA à imprimer.');
+    if (settings.vatMention.length > 500) throw new UserError(422, 'La mention de TVA est trop longue (500 caractères au plus).');
+    if (!/^\d{1,2}$/.test(settings.paymentDays)) {
+        throw new UserError(422, 'Le délai de paiement doit être un nombre de jours, 99 au plus.');
     }
-    if (!/^\d{1,2}$/.test(association.paymentDelayDays)) throw new UserError(422, 'Le délai de paiement doit être un nombre de jours, 99 au plus.');
-    return association;
+    return settings;
 }

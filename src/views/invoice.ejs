@@ -1,4 +1,8 @@
-<% const at = `${url}/${invoice.id}`, open = !currentBand.archived; %>
+<%
+    const at = `${url}/${invoice.id}`, open = !currentBand.archived;
+    // La version 1 numérotait dès le brouillon
+    const oldDraft = invoice.status === 'draft' && invoice.number, interrupted = invoice.status === 'draft' && invoice.qontoId;
+%>
 <p><a href="<%= url %>">Factures de <%= currentBand.name %></a></p>
 <div class="heading">
     <div>
@@ -14,18 +18,18 @@
     <% if (invoice.status === 'paid') { %><span class="tag done">Payée</span><% } %>
     <% if (invoice.status === 'cancelled') { %><span>Annulée</span><% } %>
 </div>
-<% if (invoice.replaces) { %>
-    <p><%= invoice.status === 'draft' ? 'Annulera et remplacera' : 'Annule et remplace' %> la facture <a href="<%= url %>/<%= invoice.replaces.id %>"><%= invoice.replaces.number %></a>.</p>
-<% } %>
 <p class="actions spaced">
-    <a class="button" href="<%= at %>/pdf" target="_blank"><%= invoice.status === 'draft' ? 'Aperçu du PDF' : 'Ouvrir le PDF' %></a>
-    <% if (open && invoice.status === 'draft') { %><a class="button" href="<%= at %>/modifier">Modifier</a><% } %>
+    <% if (invoice.issueDay && (invoice.qontoId || invoice.pdfName || invoice.status !== 'cancelled')) { %><a class="button" href="<%= at %>/pdf" target="_blank">Ouvrir le PDF</a><% } %>
+    <% if (invoice.creditNoteId) { %><a class="button" href="<%= at %>/avoir" target="_blank">Ouvrir l'avoir</a><% } %>
+    <% if (open && invoice.status === 'draft' && !oldDraft && !interrupted) { %><a class="button" href="<%= at %>/modifier">Modifier</a><% } %>
+    <% if (open && (invoice.status !== 'draft' || oldDraft)) { %><a class="button" href="<%= at %>/dupliquer">Dupliquer</a><% } %>
 </p>
+<% if (invoice.status === 'draft') { %><p class="prose"><%= invoice.clientAddress %></p><% } %>
 
 <ul class="list">
     <% for (const line of invoice.lines) { %>
         <li class="row">
-            <span><%= line.description %></span>
+            <span><%= line.title %><% if (line.details) { %><br><small class="prose"><%= line.details %></small><% } %></span>
             <span class="amount"><%= formatEuros(line.cents) %></span>
             <small><%= formatQuantity(line.quantity) %> × <%= formatEuros(line.unitCents) %></small>
         </li>
@@ -55,16 +59,24 @@
     </form>
 <% } %>
 
-<% if (open && invoice.status === 'draft') { %>
+<% if (open && oldDraft) { %>
+    <p class="notice spaced">Ce brouillon a été numéroté par l'ancienne version. Pour l'émettre, duplique-le puis annule-le.</p>
+    <form class="spaced" method="post" action="<%= at %>/annuler" data-confirm="Annuler ce brouillon ?">
+        <button class="button danger">Annuler le brouillon</button>
+    </form>
+<% } else if (open && invoice.status === 'draft') { %>
     <h2>Émettre</h2>
-    <form class="panel" method="post" action="<%= at %>/emettre" data-confirm="Émettre cette facture ? Son contenu ne pourra plus changer.">
-        <p>La facture reçoit son numéro et la date du jour. Un mouvement en attente est créé : elle sera marquée payée quand un admin le liera au virement.</p>
+    <% if (interrupted) { %><p class="notice">L'émission a été interrompue. Relance-la : si Qonto a déjà émis la facture, c'est elle qui sera reprise.</p><% } %>
+    <form class="panel" method="post" action="<%= at %>/emettre" data-confirm="Émettre cette facture ? Son contenu ne pourra plus changer." data-busy="Émission en cours">
+        <p>Qonto donne à la facture son numéro et la date du jour. Un mouvement en attente est créé : elle sera marquée payée quand un admin le liera au virement.</p>
         <% categoryField(true) %>
         <button class="button primary">Émettre la facture</button>
     </form>
-    <form class="spaced" method="post" action="<%= at %>/<%= invoice.number ? 'annuler' : 'supprimer' %>" data-confirm="<%= invoice.number ? 'Annuler' : 'Supprimer' %> ce brouillon ?">
-        <button class="button danger"><%= invoice.number ? 'Annuler' : 'Supprimer' %> le brouillon</button>
-    </form>
+    <% if (!interrupted) { %>
+        <form class="spaced" method="post" action="<%= at %>/supprimer" data-confirm="Supprimer ce brouillon ?">
+            <button class="button danger">Supprimer le brouillon</button>
+        </form>
+    <% } %>
 <% } %>
 
 <% if (open && invoice.status === 'sent' && (!movement || movement.validated)) { %>
@@ -72,13 +84,14 @@
 <% } %>
 <% if (open && invoice.status === 'sent' && !movement?.validated && !movement?.linked) { %>
     <h2>Une erreur ?</h2>
-    <p class="muted">Une facture émise ne se modifie pas. La corriger en prépare une nouvelle, qui annule et remplace celle-ci.</p>
-    <div class="actions">
-        <form method="post" action="<%= at %>/remplacer"><button class="button">Corriger</button></form>
-        <form method="post" action="<%= at %>/annuler" data-confirm="Annuler cette facture sans la remplacer ? Son mouvement en attente sera supprimé. Si le client l'a déjà reçue, il lui faut aussi un avoir.">
-            <button class="button danger">Annuler la facture</button>
-        </form>
-    </div>
+    <% if (invoice.qontoId) { %>
+        <p class="muted">Une facture émise ne se modifie pas. L'annuler crée un avoir, à envoyer au client. Tu peux ensuite la dupliquer pour la refaire.</p>
+    <% } else { %>
+        <p class="muted">Cette facture vient de l'ancienne version. L'annuler ici ne crée pas d'avoir : si le client l'a reçue, il lui en faut un.</p>
+    <% } %>
+    <form method="post" action="<%= at %>/annuler" data-confirm="Annuler cette facture ? Son mouvement en attente sera supprimé." data-busy="Annulation en cours">
+        <button class="button danger">Annuler la facture</button>
+    </form>
 <% } %>
 <% if (open && account.isAdmin && invoice.status === 'paid' && !movement?.validated) { %>
     <form class="spaced" method="post" action="<%= at %>/non-payee"><button class="button">Remettre à encaisser</button></form>

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { QontoKey } from './bank/qonto.ts';
+import type { QontoKey } from './qonto/client.ts';
 
 export interface Config {
     port: number;

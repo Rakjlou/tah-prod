@@ -43,6 +43,31 @@ export const MIGRATIONS: readonly Migration[] = [
                 -- Facture que celle-ci annule et remplace
                 ALTER TABLE invoices ADD COLUMN replaces_id INTEGER REFERENCES invoices(id);
             `)
+    },
+    {
+        name: 'factures-qonto',
+        up: (db) =>
+            db.exec(`
+                -- Une facture émise s'annule maintenant par un avoir
+                ALTER TABLE invoices DROP COLUMN replaces_id;
+                -- Vide pour une structure
+                ALTER TABLE invoices ADD COLUMN client_first_name TEXT;
+                ALTER TABLE invoices ADD COLUMN client_email TEXT;
+                ALTER TABLE invoices ADD COLUMN client_street TEXT;
+                ALTER TABLE invoices ADD COLUMN client_zip TEXT;
+                ALTER TABLE invoices ADD COLUMN client_city TEXT;
+                ALTER TABLE invoices ADD COLUMN client_country TEXT;
+                ALTER TABLE invoices ADD COLUMN payment_days INTEGER;
+                ALTER TABLE invoice_items ADD COLUMN details TEXT;
+                -- Identifiants chez Qonto. Absents pour une facture de la version 1
+                ALTER TABLE invoices ADD COLUMN qonto_id TEXT;
+                ALTER TABLE invoices ADD COLUMN credit_note_id TEXT;
+                -- Vaut 1 si Qonto sait que la facture est payée
+                ALTER TABLE invoices ADD COLUMN qonto_paid INTEGER NOT NULL DEFAULT 0;
+                -- PDF de l'avoir, dans le dossier documents/
+                ALTER TABLE invoices ADD COLUMN credit_note_pdf_name TEXT;
+                CREATE UNIQUE INDEX idx_invoices_qonto_id ON invoices(qonto_id);
+            `)
     }
 ];
 

@@ -2,6 +2,8 @@
 
 Keeps the accounts of a few bands: income and expenses, receipts, invoices, and matching with the transfers of a Qonto bank account.
 
+Qonto issues the invoices: number, PDF and credit notes. Tah Prod keeps the drafts, the band, the pending movement and a copy of every PDF.
+
 - **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data.
 - **Admins** do the same for any band without changing account, assign Qonto transfers to bands, and manage accounts and settings.
 
@@ -33,13 +35,14 @@ Then open `http://localhost:3000`.
 
 | Directory of `src/` | Content |
 | --- | --- |
-| `bank/` | Qonto client, synchronisation, matching of transfers and movements, audit |
+| `qonto/` | Access to the Qonto API |
+| `bank/` | Synchronisation of transfers, matching of transfers and movements, audit |
 | `movements/`, `invoices/`, `bands/`, `settings/`, `auth/` | One directory per subject: rules, then pages (`routes.ts`) |
 | `db/` | SQLite access, initial schema, migrations |
 | `web/`, `views/`, `public/` | Sessions, access control, templates, style sheet |
 | `cli/`, `tests/` | Command-line tools, tests |
 
-Amounts are integers in cents in the code, and euros in the database. Only `bank/matching.ts` writes links between transfers and movements.
+Amounts are integers in cents in the code, and euros in the database. Only `bank/matching.ts` writes links between transfers and movements. Only `invoices/qonto-invoices.ts` issues or cancels invoices in Qonto; an interrupted request is resumed, never repeated blindly.
 
 ## Data and backups
 
@@ -78,6 +81,7 @@ Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
    sudo rak run tah-prod -- .node/bin/node src/cli/import-drive.ts /srv/apps/tah-prod/data/drive-import
    ```
 
-6. In "Virements", assign the transfers that matter and set the older ones aside.
+6. New invoices follow the numbering of Qonto (`F-2027-001`), a series separate from the one of version 1. The API key needs write access to clients and invoices.
+7. In "Virements", assign the transfers that matter and set the older ones aside.
 
 Everyone has to log in again. To go back, stop this version and start version 1 on the copy made at step 2: anything entered in between is lost.
