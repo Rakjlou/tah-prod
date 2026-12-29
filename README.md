@@ -69,6 +69,15 @@ Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
 3. Install Node.js 26 and this version, and keep the same `.env`. `ENCRYPTION_KEY` and `GOOGLE_*` are no longer used.
 4. Start. The database is updated by itself, there is no command to run, and the PDF of invoices already issued is generated once with the current settings, then kept.
 5. In Google Drive, download the root folder of Tah Prod and unzip every archive into one folder. Run `npm run import-drive -- folder` to see what would be imported, then again with `--appliquer`. Nothing is deleted, in Drive or on the server, and it can be run again.
+
+   With rak, the command only sees the data directory, so put the folder there and remove it afterwards:
+
+   ```bash
+   sudo cp -R drive /srv/apps/tah-prod/data/drive-import
+   sudo chown -R app-tah-prod:app-tah-prod /srv/apps/tah-prod/data/drive-import
+   sudo rak run tah-prod -- .node/bin/node src/cli/import-drive.ts /srv/apps/tah-prod/data/drive-import
+   ```
+
 6. In "Virements", assign the transfers that matter and set the older ones aside.
 
 Everyone has to log in again. To go back, stop this version and start version 1 on the copy made at step 2: anything entered in between is lost.
