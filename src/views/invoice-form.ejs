@@ -1,0 +1,39 @@
+<h1><%= title %></h1>
+<% if (invoice?.replaces) { %><p class="muted">Une fois émise, elle annulera et remplacera la facture <%= invoice.replaces.number %>.</p><% } %>
+<form class="panel spaced" method="post" action="<%= invoice ? `${url}/${invoice.id}` : url %>">
+    <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
+    <h2>Client</h2>
+    <div class="fields">
+        <label class="field">Nom <input name="clientName" value="<%= form.clientName %>" required></label>
+        <label class="field">SIRET, pour une structure <input name="clientSiret" value="<%= form.clientSiret %>" inputmode="numeric"></label>
+        <label class="field wide">Adresse <textarea name="clientAddress" rows="3" required><%= form.clientAddress %></textarea></label>
+    </div>
+
+    <h2>Prestations</h2>
+    <% for (const [index, line] of form.lines.entries()) { %>
+        <fieldset class="line">
+            <legend>Ligne <%= index + 1 %></legend>
+            <label class="field">Description <input name="description" value="<%= line.description %>" maxlength="500"></label>
+            <label class="field">Quantité <input name="quantity" value="<%= line.quantity %>" inputmode="decimal"></label>
+            <label class="field">Prix unitaire <input name="unitPrice" value="<%= line.unitPrice %>" inputmode="decimal" placeholder="0,00"></label>
+        </fieldset>
+    <% } %>
+    <div class="actions">
+        <%# Premier bouton du formulaire : c'est lui que déclenche la touche Entrée %>
+        <button class="visually-hidden" tabindex="-1" aria-hidden="true">Enregistrer</button>
+        <button class="button" name="action" value="ajouter" formnovalidate>Ajouter une ligne</button>
+        <% if (form.lines.length > 1) { %><button class="button" name="action" value="retirer" formnovalidate>Retirer la dernière ligne</button><% } %>
+    </div>
+    <label class="field spaced">Date de la prestation <input name="serviceDay" type="date" value="<%= form.serviceDay %>"></label>
+
+    <h2>Conditions de paiement</h2>
+    <label class="field">Délai <textarea name="paymentDelay" rows="2"><%= form.paymentDelay %></textarea></label>
+    <label class="field">Retard <textarea name="latePenalty" rows="2"><%= form.latePenalty %></textarea></label>
+    <label class="field">Frais de recouvrement <textarea name="recoveryFee" rows="2"><%= form.recoveryFee %></textarea></label>
+    <label class="field">Note interne, absente de la facture <textarea name="notes" rows="2"><%= form.notes %></textarea></label>
+
+    <div class="actions">
+        <button class="button primary">Enregistrer le brouillon</button>
+        <a href="<%= invoice ? `${url}/${invoice.id}` : url %>">Annuler</a>
+    </div>
+</form>

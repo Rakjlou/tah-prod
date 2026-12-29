@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { listTransfers } from '../bank/transfers.ts';
 import { listMovements } from '../movements/movements.ts';
+import { getSetting } from '../settings/settings.ts';
 import {
     addAdmin,
     addBand,
@@ -163,6 +164,16 @@ describe('Lecture des virements', () => {
     it('une clé enregistrée dans les réglages remplace celle du serveur', async () => {
         test.db.run("INSERT INTO config (key, value) VALUES ('qonto_api_secret', 'fausse')");
         assert.match((await refresh().expect(502)).text, /refuse la clé/);
+    });
+
+    it("une nouvelle clé n'est enregistrée que si Qonto l'accepte, et n'est jamais réaffichée", async () => {
+        await send(admin, '/reglages/qonto', { login: 'asso', secret: 'fausse' }).expect(502);
+        assert.equal(getSetting(test.db, 'qonto_api_secret'), null);
+        await send(admin, '/reglages/qonto', { login: 'asso', secret: 'cle' }).expect(303);
+        assert.equal(getSetting(test.db, 'qonto_api_secret'), 'cle');
+        const page = await admin.get('/reglages').expect(200);
+        assert.match(page.text, /Clé actuelle : asso/);
+        assert.doesNotMatch(page.text, /value="cle"/);
     });
 
     it("une autre clé relit tout depuis le début", async () => {

@@ -10,7 +10,7 @@
     <% } %>
 </div>
 <% if (!configured) { %>
-    <p class="notice spaced">La clé API Qonto n'est pas renseignée. Elle s'ajoute dans la configuration de la version actuelle, ou dans le fichier .env.</p>
+    <p class="notice spaced">La clé API Qonto n'est pas renseignée. <a href="/reglages">L'ajouter dans les réglages</a></p>
 <% } %>
 <% if (findingCount > 0) { %>
     <p class="notice spaced"><a href="/virements/verification"><%= findingCount %> point<%= findingCount > 1 ? 's' : '' %> à vérifier</a> dans les rapprochements enregistrés.</p>

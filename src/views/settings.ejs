@@ -1,0 +1,55 @@
+<h1>Réglages</h1>
+<p><a href="/admins">Gérer les admins</a></p>
+
+<h2>Association et factures</h2>
+<form class="panel" method="post" action="/reglages/association">
+    <div class="fields">
+        <label class="field">Nom <input name="name" value="<%= association.name %>"></label>
+        <label class="field">SIRET <input name="siret" value="<%= association.siret %>" inputmode="numeric"></label>
+        <label class="field wide">Adresse <textarea name="address" rows="3"><%= association.address %></textarea></label>
+        <label class="field">IBAN <input name="iban" value="<%= association.iban %>" autocomplete="off"></label>
+        <label class="field">BIC <input name="bic" value="<%= association.bic %>" autocomplete="off"></label>
+        <label class="field">Banque <input name="bankName" value="<%= association.bankName %>"></label>
+        <label class="field">Mention de TVA <input name="vatMention" value="<%= association.vatMention %>"></label>
+        <label class="field">Début des numéros <input name="invoicePrefix" value="<%= association.invoicePrefix %>" maxlength="20" required></label>
+        <label class="field">Délai de paiement, en jours <input name="paymentDelayDays" value="<%= association.paymentDelayDays %>" inputmode="numeric" required></label>
+        <label class="field">Taux des pénalités de retard <input name="latePenaltyRate" value="<%= association.latePenaltyRate %>"></label>
+        <label class="field wide">Bas de page <textarea name="footer" rows="2"><%= association.footer %></textarea></label>
+    </div>
+    <button class="button primary">Enregistrer</button>
+</form>
+
+<h2>Clé API Qonto</h2>
+<form class="panel" method="post" action="/reglages/qonto" autocomplete="off" data-busy="Vérification en cours">
+    <p class="muted"><%= qontoLogin ? `Clé actuelle : ${qontoLogin}. La clé secrète n'est jamais réaffichée.` : 'Aucune clé enregistrée.' %></p>
+    <div class="fields">
+        <label class="field">Identifiant <input name="login" autocapitalize="none" autocomplete="off" required></label>
+        <label class="field">Clé secrète <input name="secret" type="password" autocomplete="new-password" required></label>
+    </div>
+    <button class="button">Vérifier et enregistrer</button>
+</form>
+
+<h2>Catégories</h2>
+<ul class="list">
+    <% const directions = { income: 'Recettes', expense: 'Dépenses', both: 'Recettes et dépenses' }; %>
+    <% for (const category of categories) { %>
+        <li class="row">
+            <span><strong><%= category.name %></strong><br><small><%= directions[category.type] %></small></span>
+            <form method="post" action="/reglages/categories/<%= category.id %>/supprimer" data-confirm="Supprimer cette catégorie ?">
+                <button class="button" aria-label="Supprimer <%= category.name %>">Supprimer</button>
+            </form>
+        </li>
+    <% } %>
+</ul>
+<details class="panel spaced">
+    <summary>Ajouter une catégorie</summary>
+    <form method="post" action="/reglages/categories">
+        <div class="fields">
+            <label class="field">Nom <input name="name" required></label>
+            <label class="field">Pour
+                <select name="type"><% for (const [type, text] of Object.entries(directions)) { %><option value="<%= type %>"><%= text %></option><% } %></select>
+            </label>
+        </div>
+        <button class="button">Ajouter</button>
+    </form>
+</details>

@@ -26,6 +26,8 @@ export interface Movement extends MovementInput {
     /** Ce qui n'est couvert par aucun virement. */
     unpaid: Cents;
     documentCount: number;
+    /** Facture dont ce mouvement attend ou constate le paiement. */
+    invoiceId: number | null;
 }
 
 export interface Category {
@@ -57,6 +59,7 @@ export interface MovementRow {
     linked: number;
     linked_cents: number;
     document_count: number;
+    invoice_id: number | null;
 }
 
 export const SELECT_MOVEMENT = `
@@ -64,7 +67,8 @@ export const SELECT_MOVEMENT = `
            EXISTS (SELECT 1 FROM qonto_transaction_links l WHERE l.transaction_id = t.id) AS linked,
            (SELECT COALESCE(SUM(ABS(${LINK_CENTS})), 0) FROM qonto_transaction_links l
             WHERE l.transaction_id = t.id) AS linked_cents,
-           (SELECT COUNT(*) FROM transaction_documents d WHERE d.transaction_id = t.id) AS document_count
+           (SELECT COUNT(*) FROM transaction_documents d WHERE d.transaction_id = t.id) AS document_count,
+           (SELECT i.id FROM invoices i WHERE i.transaction_id = t.id LIMIT 1) AS invoice_id
     FROM transactions t JOIN transaction_categories c ON c.id = t.category_id`;
 
 export function toMovement(row: MovementRow): Movement {
@@ -82,7 +86,8 @@ export function toMovement(row: MovementRow): Movement {
         author: row.author,
         linked: row.linked === 1,
         unpaid: Math.max(0, cents - row.linked_cents),
-        documentCount: row.document_count
+        documentCount: row.document_count,
+        invoiceId: row.invoice_id
     };
 }
 
@@ -121,6 +126,20 @@ export function listCategories(db: Database): Category[] {
     return db.all('SELECT id, name, type FROM transaction_categories ORDER BY name COLLATE NOCASE');
 }
 
+export function createCategory(db: Database, name: string, type: Category['type']): void {
+    if (db.get('SELECT 1 FROM transaction_categories WHERE name = ?', name)) {
+        throw new UserError(409, `La catégorie « ${name} » existe déjà.`);
+    }
+    db.run('INSERT INTO transaction_categories (name, type) VALUES (?, ?)', name, type);
+}
+
+export function deleteCategory(db: Database, id: number): void {
+    if (db.get('SELECT 1 FROM transactions WHERE category_id = ? LIMIT 1', id)) {
+        throw new UserError(409, 'Cette catégorie est utilisée par des mouvements : elle ne peut pas être supprimée.');
+    }
+    db.run('DELETE FROM transaction_categories WHERE id = ?', id);
+}
+
 export function listLinkedTransfers(db: Database, movementId: number): LinkedTransfer[] {
     return db
         .all<{ id: number | null; label: string | null; settled_at: string | null; cents: number }>(
@@ -151,6 +170,11 @@ export function canEdit(movement: Movement, isAdmin: boolean): boolean {
     return isAdmin || !movement.validated;
 }
 
+/** Le montant et le sens viennent d'un virement ou d'une facture. */
+export function hasFixedAmount(movement: Movement): boolean {
+    return movement.linked || movement.invoiceId !== null;
+}
+
 function requireEditable(movement: Movement, isAdmin: boolean): void {
     if (!canEdit(movement, isAdmin)) {
         throw new UserError(409, 'Ce mouvement est validé : demande à un admin de le modifier.');
@@ -166,8 +190,9 @@ export function updateMovement(
     db.transaction(() => {
         const current = getMovement(db, bandId, id);
         requireEditable(current, isAdmin);
-        if (current.linked && (current.type !== input.type || current.cents !== input.cents)) {
-            throw new UserError(409, 'Ce mouvement est lié à un virement : son montant et son sens ne peuvent pas changer.');
+        if (hasFixedAmount(current) && (current.type !== input.type || current.cents !== input.cents)) {
+            const cause = current.linked ? 'lié à un virement' : 'celui d\'une facture';
+            throw new UserError(409, `Ce mouvement est ${cause} : son montant et son sens ne peuvent pas changer.`);
         }
         db.run(
             `UPDATE transactions
@@ -195,9 +220,15 @@ export function deleteMovement(db: Database, { bandId, id }: { bandId: number; i
             'SELECT stored_name FROM transaction_documents WHERE transaction_id = ? AND stored_name IS NOT NULL',
             id
         );
-        db.run('DELETE FROM transactions WHERE id = ?', id);
+        removeMovement(db, id);
         return files.map((file) => file.stored_name);
     });
+}
+
+/** Sans vérification ni transaction : à appeler depuis une opération qui s'en charge. */
+export function removeMovement(db: Database, id: number): void {
+    markInvoice(db, id, 'paid', 'sent');
+    db.run('DELETE FROM transactions WHERE id = ?', id);
 }
 
 export function validateMovement(db: Database, { bandId, id }: { bandId: number; id: number }, adminId: number): void {
@@ -222,6 +253,7 @@ export function markValidated(db: Database, id: number, adminId: number, day: st
         day ?? today(),
         id
     );
+    markInvoice(db, id, 'sent', 'paid');
 }
 
 /** Sans vérification ni transaction : à appeler depuis une opération qui s'en charge. */
@@ -231,6 +263,17 @@ export function markPending(db: Database, id: number): void {
          SET status = 'pending', validated_at = NULL, validated_by = NULL, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
         id
+    );
+    markInvoice(db, id, 'paid', 'sent');
+}
+
+/** Une facture est payée quand son mouvement est validé, et seulement alors. */
+function markInvoice(db: Database, movementId: number, from: 'sent' | 'paid', to: 'sent' | 'paid'): void {
+    db.run(
+        'UPDATE invoices SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE transaction_id = ? AND status = ?',
+        to,
+        movementId,
+        from
     );
 }
 

@@ -1,0 +1,85 @@
+<% const at = `${url}/${invoice.id}`, open = !currentBand.archived; %>
+<p><a href="<%= url %>">Factures de <%= currentBand.name %></a></p>
+<div class="heading">
+    <div>
+        <h1><%= title %></h1>
+        <p class="balance"><%= formatEuros(invoice.cents) %></p>
+        <small><%= [
+            invoice.clientName,
+            invoice.issueDay && `émise le ${formatDay(invoice.issueDay)}`,
+            invoice.serviceDay && `prestation du ${formatDay(invoice.serviceDay)}`
+        ].filter(Boolean).join(' · ') %></small>
+    </div>
+    <% if (invoice.status === 'sent') { %><span class="tag">À encaisser</span><% } %>
+    <% if (invoice.status === 'paid') { %><span class="tag done">Payée</span><% } %>
+    <% if (invoice.status === 'cancelled') { %><span>Annulée</span><% } %>
+</div>
+<% if (invoice.replaces) { %>
+    <p><%= invoice.status === 'draft' ? 'Annulera et remplacera' : 'Annule et remplace' %> la facture <a href="<%= url %>/<%= invoice.replaces.id %>"><%= invoice.replaces.number %></a>.</p>
+<% } %>
+<p class="actions spaced">
+    <a class="button" href="<%= at %>/pdf" target="_blank"><%= invoice.status === 'draft' ? 'Aperçu du PDF' : 'Ouvrir le PDF' %></a>
+    <% if (open && invoice.status === 'draft') { %><a class="button" href="<%= at %>/modifier">Modifier</a><% } %>
+</p>
+
+<ul class="list">
+    <% for (const line of invoice.lines) { %>
+        <li class="row">
+            <span><%= line.description %></span>
+            <span class="amount"><%= formatEuros(line.cents) %></span>
+            <small><%= formatQuantity(line.quantity) %> × <%= formatEuros(line.unitCents) %></small>
+        </li>
+    <% } %>
+</ul>
+<% if (invoice.notes) { %><p class="muted">Note interne : <%= invoice.notes %></p><% } %>
+
+<% const categoryField = (none) => { %>
+    <label class="field">Catégorie du mouvement
+        <select name="category" required>
+            <option value="">Choisir</option>
+            <% for (const category of categories) { %><option value="<%= category.id %>"><%= category.name %></option><% } %>
+            <% if (none) { %><option value="aucune">Pas de mouvement</option><% } %>
+        </select>
+    </label>
+<% } %>
+
+<% if (movement) { %>
+    <h2>Paiement</h2>
+    <p><a href="/groupes/<%= movement.bandId %>/mouvements/<%= movement.id %>"><%= movement.description %></a> : <%= movement.validated ? `validé, ${formatDay(movement.day)}` : 'en attente du virement' %>.</p>
+<% } else if (open && (invoice.status === 'sent' || invoice.status === 'paid')) { %>
+    <h2>Paiement</h2>
+    <form class="panel" method="post" action="<%= at %>/mouvement">
+        <p>Cette facture n'a pas de mouvement.</p>
+        <% categoryField(false) %>
+        <button class="button">Créer le mouvement en attente</button>
+    </form>
+<% } %>
+
+<% if (open && invoice.status === 'draft') { %>
+    <h2>Émettre</h2>
+    <form class="panel" method="post" action="<%= at %>/emettre" data-confirm="Émettre cette facture ? Son contenu ne pourra plus changer.">
+        <p>La facture reçoit son numéro et la date du jour. Un mouvement en attente est créé : elle sera marquée payée quand un admin le liera au virement.</p>
+        <% categoryField(true) %>
+        <button class="button primary">Émettre la facture</button>
+    </form>
+    <form class="spaced" method="post" action="<%= at %>/<%= invoice.number ? 'annuler' : 'supprimer' %>" data-confirm="<%= invoice.number ? 'Annuler' : 'Supprimer' %> ce brouillon ?">
+        <button class="button danger"><%= invoice.number ? 'Annuler' : 'Supprimer' %> le brouillon</button>
+    </form>
+<% } %>
+
+<% if (open && invoice.status === 'sent' && (!movement || movement.validated)) { %>
+    <form class="spaced" method="post" action="<%= at %>/payee"><button class="button">Marquer payée</button></form>
+<% } %>
+<% if (open && invoice.status === 'sent' && !movement?.validated && !movement?.linked) { %>
+    <h2>Une erreur ?</h2>
+    <p class="muted">Une facture émise ne se modifie pas. La corriger en prépare une nouvelle, qui annule et remplace celle-ci.</p>
+    <div class="actions">
+        <form method="post" action="<%= at %>/remplacer"><button class="button">Corriger</button></form>
+        <form method="post" action="<%= at %>/annuler" data-confirm="Annuler cette facture sans la remplacer ? Son mouvement en attente sera supprimé. Si le client l'a déjà reçue, il lui faut aussi un avoir.">
+            <button class="button danger">Annuler la facture</button>
+        </form>
+    </div>
+<% } %>
+<% if (open && account.isAdmin && invoice.status === 'paid' && !movement?.validated) { %>
+    <form class="spaced" method="post" action="<%= at %>/non-payee"><button class="button">Remettre à encaisser</button></form>
+<% } %>

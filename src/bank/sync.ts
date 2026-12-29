@@ -1,7 +1,7 @@
 import type { Database } from '../db/database.ts';
-import { getSetting, setSetting } from '../settings.ts';
+import { getSetting, setSetting } from '../settings/settings.ts';
 import { UserError } from '../user-error.ts';
-import { fetchTransactions, type QontoKey, type QontoTransaction } from './qonto.ts';
+import { fetchTransactions, listAccounts, type QontoKey, type QontoTransaction } from './qonto.ts';
 
 const CHECKPOINT = 'qonto_checkpoint';
 /** Relit un peu plus que nécessaire, au cas où les horloges diffèrent. */
@@ -27,6 +27,20 @@ export class QontoSync {
 
     get configured(): boolean {
         return this.#key() !== null;
+    }
+
+    /** Identifiant de la clé actuelle. La clé secrète, elle, n'est jamais montrée. */
+    get login(): string | null {
+        return this.#key()?.login ?? null;
+    }
+
+    /** N'enregistre la clé que si Qonto l'accepte. */
+    async changeKey(key: QontoKey): Promise<void> {
+        await listAccounts(key, this.#url);
+        this.#db.transaction(() => {
+            setSetting(this.#db, 'qonto_api_login', key.login);
+            setSetting(this.#db, 'qonto_api_secret', key.secret);
+        });
     }
 
     /** Instant de la dernière lecture complète avec la clé actuelle. */

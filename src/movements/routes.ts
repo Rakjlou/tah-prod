@@ -13,6 +13,7 @@ import {
     createMovement,
     deleteMovement,
     getMovement,
+    hasFixedAmount,
     listCategories,
     listLinkedTransfers,
     listMovements,
@@ -89,6 +90,7 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
             categories: listCategories(db),
             documents: documents.list(movement.id),
             transfers: isAdmin ? listLinkedTransfers(db, movement.id) : [],
+            locked: hasFixedAmount(movement),
             editable: canEdit(movement, isAdmin) && !bandOf(res).archived
         });
     };
@@ -102,8 +104,8 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
         const key = target(req, res);
         const movement = getMovement(db, key.bandId, key.id);
         const form = readForm(req);
-        // Champs désactivés dans la page quand un virement est lié : le navigateur ne les envoie pas
-        if (movement.linked) {
+        // Champs désactivés dans la page quand le montant est fixé : le navigateur ne les envoie pas
+        if (hasFixedAmount(movement)) {
             const { type, amount } = formFrom(movement);
             form.type ||= type;
             form.amount ||= amount;

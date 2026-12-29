@@ -7,9 +7,11 @@ import { accountRoutes, adminRoutes } from './auth/routes.ts';
 import { bandRoutes } from './bands/routes.ts';
 import { formatDay } from './dates.ts';
 import type { Database } from './db/database.ts';
+import { allInvoicesRoutes } from './invoices/routes.ts';
 import { formatEuros } from './money.ts';
 import { DocumentStore } from './movements/documents.ts';
 import { signedCents } from './movements/movements.ts';
+import { settingsRoutes } from './settings/routes.ts';
 import { loadMenu } from './web/access.ts';
 import { handleError, notFound } from './web/errors.ts';
 import { loginRoutes, requireLogin } from './web/login.ts';
@@ -31,6 +33,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions): Express {
     const { db, sessionDb, documentsDir, sessionSecret, sessionMaxAge, qontoKey = null, qontoUrl = QONTO_URL } = options;
+    const sync = new QontoSync(db, qontoKey, qontoUrl);
     const app = express();
     app.disable('x-powered-by');
     // nginx tourne sur la même machine et indique si la connexion est en HTTPS
@@ -69,7 +72,9 @@ export function createApp(options: AppOptions): Express {
         renderPage(res, 'no-access', { title: 'Tah Prod' });
     });
     app.use('/groupes', bandRoutes(db, new DocumentStore(db, documentsDir)));
-    app.use('/virements', transferRoutes(db, new QontoSync(db, qontoKey, qontoUrl)));
+    app.use('/factures', allInvoicesRoutes(db));
+    app.use('/virements', transferRoutes(db, sync));
+    app.use('/reglages', settingsRoutes(db, sync));
     app.use('/admins', adminRoutes(db));
     app.use('/compte', accountRoutes(db));
 
