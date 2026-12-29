@@ -3,11 +3,15 @@ import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { Database } from './db/database.ts';
 import { openDatabase } from './db/open.ts';
+import { archiveIssued } from './invoices/archive.ts';
+import { DocumentStore } from './movements/documents.ts';
 
 const config = loadConfig(process.env);
 const db = openDatabase(config.dataDir);
 const sessionDb = new Database(path.join(config.dataDir, 'sessions.db'));
-const app = createApp({ db, sessionDb, documentsDir: path.join(config.dataDir, 'documents'), ...config });
+const documentsDir = path.join(config.dataDir, 'documents');
+await archiveIssued(db, new DocumentStore(db, documentsDir));
+const app = createApp({ db, sessionDb, documentsDir, ...config });
 
 const onListen = (error?: Error) => {
     if (error) throw error;

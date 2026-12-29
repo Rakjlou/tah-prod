@@ -20,7 +20,7 @@ function describe(error: unknown): { status: number; message: string } {
     if (error instanceof UserError) return { status: error.status, message: error.message };
 
     if (error instanceof MulterError) {
-        return { status: 413, message: 'Envoie 10 fichiers au plus, de 20 Mo chacun au maximum.' };
+        return { status: 413, message: 'Envoie 5 fichiers au plus à la fois, de 15 Mo chacun au maximum.' };
     }
 
     // Erreurs d'Express sur une requête mal formée ou trop grosse

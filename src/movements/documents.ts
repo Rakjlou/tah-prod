@@ -14,8 +14,9 @@ export interface MovementDocument {
     driveUrl: string | null;
 }
 
-const MAX_FILES = 10;
-const MAX_BYTES = 20 * 1024 * 1024;
+// Le total reste sous la limite du serveur web, 100 Mo par envoi
+const MAX_FILES = 5;
+const MAX_BYTES = 15 * 1024 * 1024;
 
 /** Types ouverts dans le navigateur. Tout le reste est téléchargé, sans être interprété. */
 const INLINE_TYPES: Record<string, string> = {

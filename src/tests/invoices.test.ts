@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as fc from 'fast-check';
 import { linkMovement, unlink } from '../bank/matching.ts';
 import { today } from '../dates.ts';
+import { archiveIssued } from '../invoices/archive.ts';
 import { formatQuantity, parseQuantity } from '../invoices/form.ts';
 import { getInvoice, lineCents, listInvoices, type Invoice } from '../invoices/invoices.ts';
 import { printable } from '../invoices/pdf.ts';
+import { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listMovements } from '../movements/movements.ts';
 import { getAssociation, isIban, setSetting } from '../settings/settings.ts';
 import {
@@ -269,6 +271,16 @@ describe('PDF', () => {
         setSetting(test.db, 'association_name', 'Autre nom');
         assert.deepEqual(await pdf(id), original);
         assert.equal(fs.readdirSync(test.documentsDir).length, 1);
+    });
+
+    it('des factures émises par la version 1 est figé au démarrage', async () => {
+        const id = await draft();
+        await draft();
+        test.db.run("UPDATE invoices SET invoice_number = 'FAC-2025-004', status = 'paid' WHERE id = ?", id);
+        const documents = new DocumentStore(test.db, test.documentsDir);
+        await archiveIssued(test.db, documents);
+        await archiveIssued(test.db, documents);
+        assert.deepEqual(fs.readdirSync(test.documentsDir), [read(id).pdfName]);
     });
 
     it("d'un brouillon n'est pas gardé", async () => {

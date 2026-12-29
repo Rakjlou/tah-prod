@@ -1,86 +1,74 @@
-# TAH PROD
+# Tah Prod
 
-A web-based accounting management system designed for managing band finances with role-based access control.
+Keeps the accounts of a few bands: income and expenses, receipts, invoices, and matching with the transfers of a Qonto bank account.
 
-## Features
+- **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data.
+- **Admins** do the same for any band without changing account, assign Qonto transfers to bands, and manage accounts and settings.
 
-### For Bands
-- **Transaction Management**: Record income and expense transactions with detailed categorization
-- **Document Upload**: Attach receipts and invoices directly to transactions via Google Drive
-- **Real-time Tracking**: View all financial activity in a centralized dashboard
-- **Google Sheets Integration**: Automatic synchronization of transactions to dedicated spreadsheets
+A movement stays pending, and out of the balance, until bank transfers cover its full amount or an admin validates it by hand.
 
-### For Administrators
-- **Multi-band Management**: Oversee multiple bands from a single interface
-- **Transaction Validation**: Review and approve pending transactions
-- **Access Control**: Create and manage band accounts with secure authentication
-- **Centralized Configuration**: Configure Google Drive and OAuth settings via web interface
+## Quick start
 
-### Security & Access
-- **Role-based Permissions**: Bands can only view and edit their own transactions
-- **Status-based Controls**: Bands can edit pending transactions; validated transactions are locked
-- **Session Management**: Secure authentication with encrypted session storage
-- **Google OAuth**: Authenticated access to Google Drive and Sheets APIs
-
-## Technology Stack
-
-- Node.js with Express framework
-- SQLite for data persistence
-- Google Drive & Sheets API integration
-- Session-based authentication with bcrypt password hashing
-- EJS templating with terminal-inspired UI design
-
-## Quick Start
+Requires Node.js 26 or later. There is no build step.
 
 ```bash
-# Install dependencies and initialize database
-npm install
-
-# Start the server
+npm ci
+cp .env.example .env     # then set SESSION_SECRET
+npm run create-admin
 npm start
 ```
 
-Visit `http://localhost:3000` and login with the admin account created during installation.
+Then open `http://localhost:3000`.
 
-## Deployment
+| Command | Purpose |
+| --- | --- |
+| `npm start` | Start the server |
+| `npm run create-admin` | Create an admin account |
+| `npm run audit -- copy-of-tahprod.db` | Show balances and counts, and look for inconsistent bank links, without changing anything |
+| `npm run import-drive -- folder` | Bring back receipts from Google Drive (see below) |
+| `npm run check` | Check the types |
+| `npm test` | Run the tests |
 
-- `PORT`: port to listen on (default: 3000).
-- `LISTEN_HOST`: address to listen on (default: all interfaces). Use `127.0.0.1` behind a reverse proxy.
-- `DATA_DIR`: directory of the SQLite databases, the only place the app writes to (default: `./data`). It must exist.
-- `GET /health`: returns 200 when the server and its database respond, 503 otherwise. No login required.
-- Keep `ENCRYPTION_KEY` when moving the app: it encrypts the stored Google token. With another key, an admin has to authenticate with Google again.
-- To copy the database, stop the app and copy `tahprod.db` with its `-wal` file.
+## Code
 
-`rak.toml` and `deploy/build.sh` are a draft for [rak](https://github.com/Rakjlou/nginx-site/pull/2), whose deployment step does not exist yet. The build script installs its own Node.js in `.node/`.
+| Directory of `src/` | Content |
+| --- | --- |
+| `bank/` | Qonto client, synchronisation, matching of transfers and movements, audit |
+| `movements/`, `invoices/`, `bands/`, `settings/`, `auth/` | One directory per subject: rules, then pages (`routes.ts`) |
+| `db/` | SQLite access, initial schema, migrations |
+| `web/`, `views/`, `public/` | Sessions, access control, templates, style sheet |
+| `cli/`, `tests/` | Command-line tools, tests |
 
-## Next version
+Amounts are integers in cents in the code, and euros in the database. Only `bank/matching.ts` writes links between transfers and movements.
 
-The rewrite lives in `src/` and needs Node.js 26. `npm start` still runs the current version.
+## Data and backups
 
-```bash
-npm run next         # start the new version
-npm run next:admin   # create an admin account
-npm run next:check   # check the types
-npm run next:test    # run its tests
-```
+Everything lives in the data directory (`DATA_DIR`, default `./data`):
 
-It uses the same `.env` and the same `tahprod.db`. The first start copies the database to `backups/` in the data directory, then updates it. The current version can still use the updated database.
+- `tahprod.db`: all the data. Copy it with its `-wal` file, with the application stopped.
+- `documents/`: receipts and PDF of issued invoices. **Back it up along with the database.**
+- `backups/`: copy of the database made before each schema update.
+- `sessions.db`: open sessions, can be lost.
 
-To look for inconsistent bank links without changing anything, run the audit on a copy of the database, including one from the current version:
+`GET /health` returns 200 when the server and its database respond.
 
-```bash
-npm run next:audit -- path/to/copy-of-tahprod.db
-```
+## Deployment with rak
 
-Copy `tahprod.db` and `tahprod.db-wal` together, with the application stopped.
+`rak.toml` and `deploy/build.sh` follow the manifest of [rak](https://github.com/Rakjlou/nginx-site/blob/main/rak/README.md). The build installs its own Node.js in `.node/`. It never touches the data: the database is updated when the application starts, after a copy to `backups/`.
 
-Receipts and the PDF of issued invoices are stored in `documents/` in the data directory: include it in the backups along with the database. Receipts added in the current version stay in Google Drive and appear as links. Those added in the new version are not visible in Drive.
+- Secrets file: `SESSION_SECRET` is required. `QONTO_API_LOGIN` and `QONTO_API_SECRET` are optional, since the key can be saved in the settings page. Nothing else is needed: rak provides `PORT` and `DATA_DIR`, and `rak.toml` sets `LISTEN_HOST`.
+- One request can carry 5 files of 15 MB, below the 100 MB limit of rak.
+- `rak rollback` restores the code, not the data.
 
-## First-time Setup
+## Moving from version 1
 
-1. Configure Google OAuth credentials in the Config section
-2. Authenticate with Google to enable Drive/Sheets integration
-3. Create band accounts from the Bands section
-4. Start tracking transactions
+Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
 
-For detailed setup instructions including Google Cloud Console configuration, see the inline documentation in the codebase.
+1. Rehearse on a copy of the data directory: run `npm run audit -- path/to/copy/tahprod.db`, start with `DATA_DIR=path/to/copy`, then run the audit again. The balances and the counts must be the same.
+2. Stop version 1 and copy its data directory.
+3. Install Node.js 26 and this version, and keep the same `.env`. `ENCRYPTION_KEY` and `GOOGLE_*` are no longer used.
+4. Start. The database is updated by itself, there is no command to run, and the PDF of invoices already issued is generated once with the current settings, then kept.
+5. In Google Drive, download the root folder of Tah Prod and unzip every archive into one folder. Run `npm run import-drive -- folder` to see what would be imported, then again with `--appliquer`. Nothing is deleted, in Drive or on the server, and it can be run again.
+6. In "Virements", assign the transfers that matter and set the older ones aside.
+
+Everyone has to log in again. To go back, stop this version and start version 1 on the copy made at step 2: anything entered in between is lost.
