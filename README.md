@@ -66,6 +66,14 @@ npm run next:test    # run its tests
 
 It uses the same `.env` and the same `tahprod.db`. The first start copies the database to `backups/` in the data directory, then updates it. The current version can still use the updated database.
 
+To look for inconsistent bank links without changing anything, run the audit on a copy of the database, including one from the current version:
+
+```bash
+npm run next:audit -- path/to/copy-of-tahprod.db
+```
+
+Copy `tahprod.db` and `tahprod.db-wal` together, with the application stopped.
+
 Receipts are stored in `documents/` in the data directory: include it in the backups along with the database. Receipts added in the current version stay in Google Drive and appear as links. Those added in the new version are not visible in Drive.
 
 ## First-time Setup

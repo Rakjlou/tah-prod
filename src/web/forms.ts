@@ -6,6 +6,13 @@ export function field(req: Request, name: string): string {
     return rawField(req, name).trim();
 }
 
+/** Valeurs d'un champ répété dans le formulaire, dans l'ordre de la page. */
+export function fieldList(req: Request, name: string): string[] {
+    const value: unknown = req.body?.[name];
+    const values: unknown[] = Array.isArray(value) ? value : value === undefined ? [] : [value];
+    return values.map((each) => (typeof each === 'string' ? each.trim() : ''));
+}
+
 /** Pour les mots de passe, dont les espaces comptent. */
 export function rawField(req: Request, name: string): string {
     const value: unknown = req.body?.[name];

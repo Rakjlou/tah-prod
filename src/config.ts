@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { QontoKey } from './bank/qonto.ts';
 
 export interface Config {
     port: number;
@@ -6,6 +7,8 @@ export interface Config {
     dataDir: string;
     sessionSecret: string;
     sessionMaxAge: number;
+    /** Utilisée si aucune clé n'est enregistrée dans les réglages. */
+    qontoKey: QontoKey | null;
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -27,11 +30,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     if (!env.SESSION_SECRET) {
         throw new Error('La variable SESSION_SECRET est obligatoire');
     }
+    const { QONTO_API_LOGIN: login, QONTO_API_SECRET: secret } = env;
     return {
         port: integer('PORT', env.PORT, 3000),
         host: env.LISTEN_HOST || undefined,
         dataDir: resolveDataDir(env),
         sessionSecret: env.SESSION_SECRET,
-        sessionMaxAge: integer('SESSION_MAX_AGE', env.SESSION_MAX_AGE, WEEK_MS)
+        sessionMaxAge: integer('SESSION_MAX_AGE', env.SESSION_MAX_AGE, WEEK_MS),
+        qontoKey: login && secret ? { login, secret } : null
     };
 }

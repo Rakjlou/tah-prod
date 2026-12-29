@@ -33,6 +33,7 @@
                 <% const link = (name, href, text) => { %>
                     <a href="<%= href %>" <%- section === name ? 'aria-current="page"' : '' %>><%= text %></a>
                 <% } %>
+                <% if (account.isAdmin) link('transfers', '/virements', transferCount ? `Virements (${transferCount})` : 'Virements') %>
                 <% if (account.isAdmin) link('bands', '/groupes', 'Groupes') %>
                 <% if (currentBand) link('movements', `/groupes/${currentBand.id}/mouvements`, 'Mouvements') %>
                 <% if (account.isAdmin && currentBand) link('access', `/groupes/${currentBand.id}/acces`, 'Accès') %>

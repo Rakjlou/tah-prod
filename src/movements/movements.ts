@@ -1,3 +1,4 @@
+import { LINK_CENTS } from '../bank/transfers.ts';
 import { toDay, today } from '../dates.ts';
 import type { Database } from '../db/database.ts';
 import { centsFromEuros, eurosFromCents, type Cents } from '../money.ts';
@@ -22,6 +23,8 @@ export interface Movement extends MovementInput {
     author: string | null;
     /** Vrai si au moins un virement bancaire est lié à ce mouvement. */
     linked: boolean;
+    /** Ce qui n'est couvert par aucun virement. */
+    unpaid: Cents;
     documentCount: number;
 }
 
@@ -32,14 +35,15 @@ export interface Category {
 }
 
 export interface LinkedTransfer {
+    /** Absent si Qonto n'a pas renvoyé ce virement. */
+    id: number | null;
     label: string | null;
     day: string | null;
     /** Signé : négatif pour une dépense. */
     cents: Cents;
-    url: string | null;
 }
 
-interface MovementRow {
+export interface MovementRow {
     id: number;
     band_id: number;
     type: MovementType;
@@ -51,21 +55,25 @@ interface MovementRow {
     status: 'pending' | 'validated';
     author: string | null;
     linked: number;
+    linked_cents: number;
     document_count: number;
 }
 
-const SELECT = `
+export const SELECT_MOVEMENT = `
     SELECT t.*, c.name AS category,
            EXISTS (SELECT 1 FROM qonto_transaction_links l WHERE l.transaction_id = t.id) AS linked,
+           (SELECT COALESCE(SUM(ABS(${LINK_CENTS})), 0) FROM qonto_transaction_links l
+            WHERE l.transaction_id = t.id) AS linked_cents,
            (SELECT COUNT(*) FROM transaction_documents d WHERE d.transaction_id = t.id) AS document_count
     FROM transactions t JOIN transaction_categories c ON c.id = t.category_id`;
 
-function toMovement(row: MovementRow): Movement {
+export function toMovement(row: MovementRow): Movement {
+    const cents = centsFromEuros(row.amount);
     return {
         id: row.id,
         bandId: row.band_id,
         type: row.type,
-        cents: centsFromEuros(row.amount),
+        cents,
         categoryId: row.category_id,
         category: row.category,
         description: row.description,
@@ -73,6 +81,7 @@ function toMovement(row: MovementRow): Movement {
         validated: row.status === 'validated',
         author: row.author,
         linked: row.linked === 1,
+        unpaid: Math.max(0, cents - row.linked_cents),
         documentCount: row.document_count
     };
 }
@@ -84,7 +93,7 @@ export function signedCents({ type, cents }: Pick<MovementInput, 'type' | 'cents
 export function listMovements(db: Database, bandId: number): Movement[] {
     return db
         .all<MovementRow>(
-            `${SELECT} WHERE t.band_id = ? ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`,
+            `${SELECT_MOVEMENT} WHERE t.band_id = ? ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`,
             bandId
         )
         .map(toMovement);
@@ -92,7 +101,14 @@ export function listMovements(db: Database, bandId: number): Movement[] {
 
 /** Le groupe fait partie de la recherche : on n'atteint jamais le mouvement d'un autre. */
 export function getMovement(db: Database, bandId: number, id: number): Movement {
-    const row = db.get<MovementRow>(`${SELECT} WHERE t.band_id = ? AND t.id = ?`, bandId, id);
+    const row = db.get<MovementRow>(`${SELECT_MOVEMENT} WHERE t.band_id = ? AND t.id = ?`, bandId, id);
+    if (!row) throw new UserError(404, "Ce mouvement n'existe pas.");
+    return toMovement(row);
+}
+
+/** Sans vérifier le groupe : réservé au rapprochement bancaire, que seuls les admins utilisent. */
+export function findMovement(db: Database, id: number): Movement {
+    const row = db.get<MovementRow>(`${SELECT_MOVEMENT} WHERE t.id = ?`, id);
     if (!row) throw new UserError(404, "Ce mouvement n'existe pas.");
     return toMovement(row);
 }
@@ -107,18 +123,13 @@ export function listCategories(db: Database): Category[] {
 
 export function listLinkedTransfers(db: Database, movementId: number): LinkedTransfer[] {
     return db
-        .all<{ label: string | null; settled_at: string | null; amount: number; url: string | null }>(
-            `SELECT qonto_label AS label, qonto_settled_at AS settled_at, qonto_web_url AS url,
-                    COALESCE(allocated_amount, qonto_amount) AS amount
-             FROM qonto_transaction_links WHERE transaction_id = ? ORDER BY qonto_settled_at DESC`,
+        .all<{ id: number | null; label: string | null; settled_at: string | null; cents: number }>(
+            `SELECT q.id, l.qonto_label AS label, l.qonto_settled_at AS settled_at, ${LINK_CENTS} AS cents
+             FROM qonto_transaction_links l LEFT JOIN qonto_transactions q ON q.qonto_id = l.qonto_id
+             WHERE l.transaction_id = ? ORDER BY l.qonto_settled_at DESC`,
             movementId
         )
-        .map(({ label, settled_at, amount, url }) => ({
-            label,
-            day: toDay(settled_at),
-            cents: centsFromEuros(amount),
-            url
-        }));
+        .map(({ settled_at, ...transfer }) => ({ ...transfer, day: toDay(settled_at) }));
 }
 
 export function createMovement(db: Database, bandId: number, input: MovementInput, author: string): number {
@@ -193,16 +204,34 @@ export function validateMovement(db: Database, { bandId, id }: { bandId: number;
     db.transaction(() => {
         const movement = getMovement(db, bandId, id);
         if (movement.validated) return;
-        db.run(
-            `UPDATE transactions
-             SET status = 'validated', validated_at = CURRENT_TIMESTAMP, validated_by = ?, transaction_date = ?,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`,
-            adminId,
-            movement.day ?? today(),
-            id
-        );
+        if (movement.linked && movement.unpaid > 0) {
+            throw new UserError(409, "Ce mouvement n'est lié qu'en partie : lie le reste, ou retire le lien avant de le valider.");
+        }
+        markValidated(db, id, adminId, movement.day);
     });
+}
+
+/** Sans vérification ni transaction : à appeler depuis une opération qui s'en charge. */
+export function markValidated(db: Database, id: number, adminId: number, day: string | null): void {
+    db.run(
+        `UPDATE transactions
+         SET status = 'validated', validated_at = CURRENT_TIMESTAMP, validated_by = ?, transaction_date = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        adminId,
+        day ?? today(),
+        id
+    );
+}
+
+/** Sans vérification ni transaction : à appeler depuis une opération qui s'en charge. */
+export function markPending(db: Database, id: number): void {
+    db.run(
+        `UPDATE transactions
+         SET status = 'pending', validated_at = NULL, validated_by = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        id
+    );
 }
 
 export function unvalidateMovement(db: Database, { bandId, id }: { bandId: number; id: number }): void {
@@ -210,11 +239,6 @@ export function unvalidateMovement(db: Database, { bandId, id }: { bandId: numbe
         if (getMovement(db, bandId, id).linked) {
             throw new UserError(409, 'Ce mouvement est lié à un virement : retire le lien pour le remettre en attente.');
         }
-        db.run(
-            `UPDATE transactions
-             SET status = 'pending', validated_at = NULL, validated_by = NULL, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`,
-            id
-        );
+        markPending(db, id);
     });
 }

@@ -1,5 +1,8 @@
 import path from 'node:path';
 import express, { type Express } from 'express';
+import { QONTO_URL, type QontoKey } from './bank/qonto.ts';
+import { transferRoutes } from './bank/routes.ts';
+import { QontoSync } from './bank/sync.ts';
 import { accountRoutes, adminRoutes } from './auth/routes.ts';
 import { bandRoutes } from './bands/routes.ts';
 import { formatDay } from './dates.ts';
@@ -21,9 +24,13 @@ export interface AppOptions {
     documentsDir: string;
     sessionSecret: string;
     sessionMaxAge: number;
+    qontoKey?: QontoKey | null;
+    /** Remplacée par un faux serveur dans les tests. */
+    qontoUrl?: string;
 }
 
-export function createApp({ db, sessionDb, documentsDir, sessionSecret, sessionMaxAge }: AppOptions): Express {
+export function createApp(options: AppOptions): Express {
+    const { db, sessionDb, documentsDir, sessionSecret, sessionMaxAge, qontoKey = null, qontoUrl = QONTO_URL } = options;
     const app = express();
     app.disable('x-powered-by');
     // nginx tourne sur la même machine et indique si la connexion est en HTTPS
@@ -57,11 +64,12 @@ export function createApp({ db, sessionDb, documentsDir, sessionSecret, sessionM
     app.use(loadMenu(db));
     app.get('/', (_req, res) => {
         const { account } = res.locals;
-        if (account!.isAdmin) return res.redirect('/groupes');
+        if (account!.isAdmin) return res.redirect('/virements');
         if (account!.band) return res.redirect(`/groupes/${account!.band.id}/mouvements`);
         renderPage(res, 'no-access', { title: 'Tah Prod' });
     });
     app.use('/groupes', bandRoutes(db, new DocumentStore(db, documentsDir)));
+    app.use('/virements', transferRoutes(db, new QontoSync(db, qontoKey, qontoUrl)));
     app.use('/admins', adminRoutes(db));
     app.use('/compte', accountRoutes(db));
 

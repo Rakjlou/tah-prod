@@ -324,3 +324,32 @@ a.row:hover strong { text-decoration: underline; }
 
 .notice.success { color: var(--positive); }
 .notice.error { color: var(--negative); }
+
+/* Virements */
+
+.views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1.25rem;
+    margin-top: 1.25rem;
+}
+
+.views a { padding-block: .5rem; }
+
+.views [aria-current] {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.share {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.share legend {
+    margin-bottom: .5rem;
+    padding: 0;
+    font-weight: 700;
+}

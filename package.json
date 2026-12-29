@@ -13,6 +13,7 @@
         "postinstall": "test -d \"${DATA_DIR:-data}\" || npm run install-db",
         "next": "node --env-file-if-exists=.env src/main.ts",
         "next:admin": "node --env-file-if-exists=.env src/cli/create-admin.ts",
+        "next:audit": "node src/cli/audit.ts",
         "next:check": "tsc -p src",
         "next:test": "node --test 'src/tests/*.test.ts'"
     },

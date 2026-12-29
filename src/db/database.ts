@@ -10,9 +10,9 @@ export class Database {
     readonly #db: DatabaseSync;
     #inTransaction = false;
 
-    constructor(file: string) {
-        this.#db = new DatabaseSync(file, { enableForeignKeyConstraints: true, timeout: 5000 });
-        this.#db.exec('PRAGMA journal_mode = WAL');
+    constructor(file: string, { readOnly = false }: { readOnly?: boolean } = {}) {
+        this.#db = new DatabaseSync(file, { enableForeignKeyConstraints: true, timeout: 5000, readOnly });
+        if (!readOnly) this.#db.exec('PRAGMA journal_mode = WAL');
     }
 
     get<Row>(sql: string, ...params: Param[]): Row | undefined {

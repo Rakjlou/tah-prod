@@ -1,0 +1,15 @@
+<p><a href="/virements">Virements</a></p>
+<h1>Points à vérifier</h1>
+<% if (findings.length > 0) { %>
+    <p class="muted">Ces rapprochements ne sont pas cohérents. Rien n'est corrigé automatiquement.</p>
+    <ul class="list">
+        <% for (const { message, transferId, movement } of findings) { const url = transferId ? `/virements/${transferId}` : movement && `/groupes/${movement.bandId}/mouvements/${movement.id}`; %>
+            <li class="row">
+                <span><%= message %></span>
+                <% if (url) { %><a href="<%= url %>">Ouvrir</a><% } %>
+            </li>
+        <% } %>
+    </ul>
+<% } else { %>
+    <p class="muted">Tout est cohérent.</p>
+<% } %>

@@ -28,3 +28,9 @@ export function isDay(value: string): boolean {
 export function formatDay(day: string | null): string {
     return day ? longDay.format(new Date(`${day}T00:00:00Z`)) : 'Sans date';
 }
+
+const instantFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: PARIS });
+
+export function formatInstant(instant: Date): string {
+    return instantFormat.format(instant);
+}
