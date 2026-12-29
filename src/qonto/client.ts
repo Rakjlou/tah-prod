@@ -64,6 +64,10 @@ export class QontoClient {
         return this.#request(this.#requireKey(), 'POST', path, undefined, body);
     }
 
+    patch<Body>(path: string, body: unknown): Promise<Body> {
+        return this.#request(this.#requireKey(), 'PATCH', path, undefined, body);
+    }
+
     async delete(path: string): Promise<void> {
         await this.#request(this.#requireKey(), 'DELETE', path);
     }

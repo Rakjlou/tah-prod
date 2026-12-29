@@ -79,6 +79,33 @@
     <% } %>
 <% } %>
 
+<% const isCreditNote = invoice.status === 'cancelled' && invoice.creditNoteId; %>
+<% if (open && invoice.qontoId && (invoice.status === 'sent' || invoice.status === 'paid' || isCreditNote)) { %>
+    <h2><%= isCreditNote ? "Envoyer l'avoir" : 'Envoyer au client' %></h2>
+    <% if (isCreditNote ? invoice.creditNoteSentDay : invoice.sentDay) { %>
+        <p>Dernier envoi le <%= formatDay(isCreditNote ? invoice.creditNoteSentDay : invoice.sentDay) %>.</p>
+    <% } %>
+    <% if (!isCreditNote && invoice.sentVia === 'einvoice') { %>
+        <form method="post" action="<%= at %>/suivi" data-busy="Lecture en cours">
+            <p>Facture électronique : <%= invoice.einvoiceStatus ?? 'confiée à Qonto' %>.</p>
+            <button class="button">Actualiser le suivi</button>
+        </form>
+    <% } else if (!isCreditNote && invoice.client?.siret && invoice.client.country === 'FR') { %>
+        <form method="post" action="<%= at %>/envoi-electronique" data-confirm="Envoyer cette facture électronique au client ?" data-busy="Envoi en cours">
+            <button class="button">Envoyer en facture électronique</button>
+        </form>
+    <% } %>
+    <details class="panel spaced">
+        <summary>Envoyer par e-mail</summary>
+        <form method="post" action="<%= at %>/envoyer" data-busy="Envoi en cours">
+            <label class="field">Destinataires, séparés par des virgules <input name="recipients" value="<%= invoice.client?.email ?? '' %>" inputmode="email" autocapitalize="none" required></label>
+            <label class="field">Message <textarea name="message" rows="6" maxlength="2000" required><%= `Bonjour,\n\nVoici ${isCreditNote ? `l'avoir qui annule la facture ${invoice.number}` : `la facture ${invoice.number}, d'un montant de ${formatEuros(invoice.cents)}`}.\n\nBonne journée,\n${currentBand.name}` %></textarea></label>
+            <p class="muted">Qonto envoie l'e-mail au nom de l'association.</p>
+            <button class="button primary">Envoyer</button>
+        </form>
+    </details>
+<% } %>
+
 <% if (open && invoice.status === 'sent' && (!movement || movement.validated)) { %>
     <form class="spaced" method="post" action="<%= at %>/payee"><button class="button">Marquer payée</button></form>
 <% } %>

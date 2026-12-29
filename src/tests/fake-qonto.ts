@@ -14,6 +14,10 @@ export class FakeQonto {
     clients: Record<string, any>[] = [];
     invoices: Record<string, any>[] = [];
     creditNotes: Record<string, any>[] = [];
+    emails: Record<string, any>[] = [];
+    /** SIREN inscrits à l'annuaire des factures électroniques. */
+    directory: string[] = [];
+    einvoicing = 'enabled';
     /** Les PDF ne sont disponibles qu'une fois ce champ à vrai. */
     pdfReady = true;
     /** Sinon, montre encore celui du brouillon. */
@@ -71,6 +75,17 @@ export class FakeQonto {
         const total = (items: any[]) => items.reduce((sum, item) => sum + Math.round(Number(item.quantity) * Number(item.unit_price.value) * 100), 0) as number;
         const attachment = (each: Record<string, any>) => ({ ...each, attachment_id: this.pdfReady ? each.id : this.draftPdf ? 'proforma' : undefined });
         if (collection === 'attachments') return reply(200, { attachment: { created_at: id === 'proforma' ? '2026-01-01T00:00:00Z' : new Date().toISOString(), url: `http://127.0.0.1:${this.#port}/fichiers/${id}` } });
+        if (action === 'send') {
+            this.emails.push({ about: id, ...body });
+            return reply(204, null);
+        }
+        if (collection === 'einvoicing') return reply(200, { sending_status: this.einvoicing, receiving_status: 'disabled' });
+        if (collection === 'clients' && id) {
+            const client = this.clients.find((each) => each.id === id)!;
+            if (body && !this.directory.includes(body.e_invoicing_address)) return reply(422, { errors: [{ detail: 'not in annuaire' }] });
+            Object.assign(client, body);
+            return reply(200, { client: { ...client, e_invoicing_reachable: this.directory.includes(client.e_invoicing_address) } });
+        }
         if (collection === 'clients') {
             if (method === 'POST') {
                 this.clients.push({ id: `client-${this.clients.length + 1}`, ...body });
@@ -111,9 +126,13 @@ export class FakeQonto {
             this.#lastNumber += 1;
             Object.assign(invoice, { status: 'unpaid', number: `F-${this.#lastNumber}`, finalized_at: new Date().toISOString() });
         }
+        if (action === 'send_by_einvoice') {
+            invoice.einvoicing_lifecycle_events = [{ status_code: 200, timestamp: '2026-12-29T10:00:00Z' }];
+            return reply(204, null);
+        }
         if (action === 'mark_as_paid') Object.assign(invoice, { status: 'paid', paid_at: body.paid_at });
         if (action === 'unmark_as_paid') Object.assign(invoice, { status: 'unpaid', paid_at: null });
-        reply(200, { client_invoice: attachment(invoice) });
+        reply(200, { client_invoice: { ...attachment(invoice), client: { id: invoice.client_id } } });
     }
 
     #lastId = 0;

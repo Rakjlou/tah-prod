@@ -5,6 +5,10 @@ import { isSiret, type InvoiceSettings } from '../settings/settings.ts';
 import { field, fieldList } from '../web/forms.ts';
 import type { Client, Invoice, InvoiceInput, InvoiceLine } from './invoices.ts';
 
+export function isEmail(value: string): boolean {
+    return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value);
+}
+
 /** Longueurs maximales, celles de l'API de Qonto. */
 const TEXTS = {
     kind: 20,
@@ -139,7 +143,7 @@ export function parseForm(form: InvoiceForm): InvoiceInput | string {
     // Qonto refuse d'émettre la facture d'une structure sans numéro
     if (!isPerson && !form.siret) return "Indique le SIRET de la structure. Si elle n'en a pas, facture une personne.";
     if (!isPerson && form.country === 'FR' && !isSiret(form.siret)) return 'Un SIRET compte 14 chiffres.';
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return "L'adresse e-mail n'est pas valide.";
+    if (form.email && !isEmail(form.email)) return "L'adresse e-mail n'est pas valide.";
     if (form.serviceDay && !isDay(form.serviceDay)) return "La date de la prestation n'est pas valide.";
     if (!/^\d{1,2}$/.test(form.paymentDays)) return 'Le délai de paiement doit être un nombre de jours, 99 au plus.';
     if (TEXT_NAMES.some((name) => form[name].length > TEXTS[name])) return 'Un des textes est trop long.';

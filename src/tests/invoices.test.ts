@@ -421,6 +421,69 @@ describe('PDF', () => {
     });
 });
 
+describe('Envoi au client', () => {
+    const email = { recipients: 'mairie@example.org, compta@example.org', message: 'Bonjour' };
+
+    it("part par e-mail, facture ou avoir", async () => {
+        const id = await issued();
+        await send(member, `${url(id)}/envoyer`, { ...email, recipients: 'personne' }).expect(422);
+        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        assert.partialDeepStrictEqual(read(id), { sentDay: today(), sentVia: 'email' });
+        await send(member, `${url(id)}/annuler`).expect(303);
+        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        assert.equal(read(id).creditNoteSentDay, today());
+        assert.partialDeepStrictEqual(qonto.emails, [
+            { about: 'facture-1', send_to: ['mairie@example.org', 'compta@example.org'], email_title: 'Facture F-1' },
+            { about: 'avoir-1', email_title: 'Avoir pour la facture F-1' }
+        ]);
+    });
+
+    it("prévient si l'e-mail est peut-être parti", async () => {
+        const id = await issued();
+        qonto.fault = { on: /send$/, kind: 'after' };
+        assert.match((await send(member, `${url(id)}/envoyer`, email).expect(502)).text, /peut-être parti/);
+        assert.equal(read(id).sentDay, null);
+    });
+
+    it("n'est possible que pour une facture émise par Qonto", async () => {
+        for (const id of [await draft(), await oldInvoice('sent')]) {
+            await send(member, `${url(id)}/envoyer`, email).expect(409);
+            await send(member, `${url(id)}/envoi-electronique`).expect(409);
+        }
+        assert.deepEqual(qonto.writes, []);
+    });
+
+    it('part en facture électronique si le client est dans l\'annuaire, et se suit', async () => {
+        const id = await issued();
+        const einvoice = () => send(member, `${url(id)}/envoi-electronique`);
+        qonto.einvoicing = 'disabled';
+        assert.match((await einvoice().expect(409)).text, /pas activé/);
+        qonto.einvoicing = 'enabled';
+        assert.match((await einvoice().expect(409)).text, /annuaire/);
+        qonto.directory = ['123456789'];
+        qonto.fault = { on: /send_by_einvoice/, kind: 403 };
+        assert.match((await einvoice().expect(409)).text, /n&#39;autorise pas/);
+        assert.equal(read(id).sentVia, null);
+
+        await einvoice().expect(303);
+        assert.equal(read(id).sentVia, 'einvoice');
+        await send(member, `${url(id)}/suivi`).expect(303);
+        assert.equal(read(id).einvoiceStatus, 'déposée');
+        qonto.invoices[0]!.einvoicing_lifecycle_events.unshift({ status_code: 213, reason: 'SIRET', timestamp: '2026-12-30T10:00:00Z' });
+        await send(member, `${url(id)}/suivi`).expect(303);
+        assert.match((await member.get(url(id))).text, /rejetée \(SIRET\)/);
+        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        assert.equal(read(id).sentVia, 'einvoice', 'le suivi reste visible');
+    });
+
+    it('un particulier ne reçoit pas de facture électronique', async () => {
+        const id = await draft(member, { kind: 'personne', firstName: 'Ada' });
+        await issue(id).expect(303);
+        await send(member, `${url(id)}/envoi-electronique`).expect(409);
+        assert.doesNotMatch((await member.get(url(id))).text, /envoi-electronique/);
+    });
+});
+
 describe('Accès aux factures', () => {
     it("un groupe n'atteint jamais celles d'un autre", async () => {
         const id = await issued();
@@ -429,8 +492,8 @@ describe('Accès aux factures', () => {
         const intruder = await logInAs(test.app, 'intrus');
         for (const base of [url(id), url(id, other)]) {
             for (const path of [base, `${base}/pdf`, `${base}/avoir`, `${base}/dupliquer`, `${base}/modifier`]) await intruder.get(path).expect(404);
-            for (const action of ['', '/emettre', '/payee', '/annuler', '/supprimer', '/mouvement']) {
-                await send(intruder, base + action, fields({ category: '1' })).expect(404);
+            for (const action of ['', '/emettre', '/payee', '/annuler', '/envoyer', '/envoi-electronique', '/suivi', '/supprimer', '/mouvement']) {
+                await send(intruder, base + action, fields({ category: '1', recipients: 'a@example.org', message: 'x' })).expect(404);
             }
         }
         assert.equal(read(id).status, 'sent');

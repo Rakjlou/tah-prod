@@ -71,6 +71,11 @@ export interface Invoice extends InvoiceSummary, Omit<InvoiceInput, 'client' | '
     /** Fichiers gardés dans le dossier des documents. */
     pdfName: string | null;
     creditNotePdfName: string | null;
+    /** Dernier envoi au client depuis Tah Prod. */
+    sentDay: string | null;
+    sentVia: 'email' | 'einvoice' | null;
+    creditNoteSentDay: string | null;
+    einvoiceStatus: string | null;
     /** Conditions écrites sur les factures de la version 1. */
     paymentDelay: string | null;
     latePenalty: string | null;
@@ -109,6 +114,10 @@ interface InvoiceRow {
     qonto_id: string | null;
     credit_note_id: string | null;
     credit_note_pdf_name: string | null;
+    sent_day: string | null;
+    sent_via: 'email' | 'einvoice' | null;
+    credit_note_sent_day: string | null;
+    einvoice_status: string | null;
 }
 
 /** La colonne du numéro est obligatoire et unique : un brouillon y met un texte provisoire. */
@@ -188,7 +197,11 @@ export function getInvoice(db: Database, { bandId, id }: InvoiceKey): Invoice {
         movementId: row.transaction_id,
         creditNoteId: row.credit_note_id,
         pdfName: row.pdf_name,
-        creditNotePdfName: row.credit_note_pdf_name
+        creditNotePdfName: row.credit_note_pdf_name,
+        sentDay: row.sent_day,
+        sentVia: row.sent_via,
+        creditNoteSentDay: row.credit_note_sent_day,
+        einvoiceStatus: row.einvoice_status
     };
 }
 
@@ -345,6 +358,16 @@ export function listUnfinished(db: Database): (InvoiceKey & { paid: boolean; qon
 
 export function setQontoPaid(db: Database, id: number, paid: boolean): void {
     db.run('UPDATE invoices SET qonto_paid = ? WHERE id = ?', paid ? 1 : 0, id);
+}
+
+export function recordSending(db: Database, id: number, what: 'email' | 'einvoice' | 'creditNote', day: string): void {
+    if (what === 'creditNote') db.run('UPDATE invoices SET credit_note_sent_day = ? WHERE id = ?', day, id);
+    // Un e-mail de rappel ne fait pas oublier le suivi d'une facture électronique
+    else db.run("UPDATE invoices SET sent_day = ?, sent_via = CASE sent_via WHEN 'einvoice' THEN sent_via ELSE ? END WHERE id = ?", day, what, id);
+}
+
+export function setEinvoiceStatus(db: Database, id: number, status: string): void {
+    db.run('UPDATE invoices SET einvoice_status = ? WHERE id = ?', status, id);
 }
 
 function write(db: Database, id: number, { client, serviceDay, paymentDays, notes, lines }: InvoiceInput): void {
