@@ -216,6 +216,11 @@ a.row:hover strong { text-decoration: underline; }
     white-space: nowrap;
 }
 
+.tag.done {
+    background: var(--surface);
+    color: var(--positive);
+}
+
 /* Formulaires */
 
 .fields {
@@ -235,7 +240,8 @@ a.row:hover strong { text-decoration: underline; }
 .stacked .field { max-width: 24rem; }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
     display: block;
     width: 100%;
     min-height: 2.875rem;
@@ -247,6 +253,11 @@ a.row:hover strong { text-decoration: underline; }
     color: inherit;
     font: inherit;
     font-weight: 400;
+}
+
+.field textarea {
+    padding-block: .5rem;
+    resize: vertical;
 }
 
 .field input[type="file"] { padding-block: .5rem; }
@@ -324,6 +335,39 @@ a.row:hover strong { text-decoration: underline; }
 
 .notice.success { color: var(--positive); }
 .notice.error { color: var(--negative); }
+
+.panel h2:first-of-type { margin-top: 0; }
+
+.line {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.line legend {
+    margin-bottom: .25rem;
+    padding: 0;
+    color: var(--muted);
+    font-size: .875rem;
+}
+
+.line .field:first-of-type { grid-column: 1 / -1; }
+
+@media (min-width: 40rem) {
+    .line { grid-template-columns: 1fr 7rem 9rem; }
+    .line .field:first-of-type { grid-column: auto; }
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
 
 /* Virements */
 

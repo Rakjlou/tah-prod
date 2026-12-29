@@ -34,12 +34,8 @@ export async function fetchTransactions(
     updatedSince: string | null,
     baseUrl = QONTO_URL
 ): Promise<QontoTransaction[]> {
-    const { organization } = await get<{ organization: { bank_accounts: { id: string }[] } }>(
-        key,
-        new URL('/v2/organization', baseUrl)
-    );
     const transactions: QontoTransaction[] = [];
-    for (const account of organization.bank_accounts) {
+    for (const account of await listAccounts(key, baseUrl)) {
         let page: number | null = 1;
         while (page !== null) {
             const url = new URL('/v2/transactions', baseUrl);
@@ -61,6 +57,12 @@ export async function fetchTransactions(
         }
     }
     return transactions;
+}
+
+export async function listAccounts(key: QontoKey, baseUrl = QONTO_URL): Promise<{ id: string }[]> {
+    const url = new URL('/v2/organization', baseUrl);
+    const { organization } = await get<{ organization: { bank_accounts: { id: string }[] } }>(key, url);
+    return organization.bank_accounts;
 }
 
 async function get<Body>({ login, secret }: QontoKey, url: URL): Promise<Body> {

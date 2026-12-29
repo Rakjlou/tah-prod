@@ -43,7 +43,7 @@ export function adminRoutes(db: Database): Router {
     router.use(requireAdmin);
 
     router.get('/', (_req, res) =>
-        renderPage(res, 'admins', { title: 'Admins', section: 'admins', admins: listAdmins(db) })
+        renderPage(res, 'admins', { title: 'Admins', section: 'settings', admins: listAdmins(db) })
     );
 
     router.post('/', async (req, res) => {

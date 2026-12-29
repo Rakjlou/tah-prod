@@ -36,8 +36,9 @@
                 <% if (account.isAdmin) link('transfers', '/virements', transferCount ? `Virements (${transferCount})` : 'Virements') %>
                 <% if (account.isAdmin) link('bands', '/groupes', 'Groupes') %>
                 <% if (currentBand) link('movements', `/groupes/${currentBand.id}/mouvements`, 'Mouvements') %>
+                <% if (currentBand) link('invoices', `/groupes/${currentBand.id}/factures`, 'Factures') %>
                 <% if (account.isAdmin && currentBand) link('access', `/groupes/${currentBand.id}/acces`, 'Accès') %>
-                <% if (account.isAdmin) link('admins', '/admins', 'Admins') %>
+                <% if (account.isAdmin) link('settings', '/reglages', 'Réglages') %>
                 <% link('account', '/compte', 'Compte') %>
             </nav>
         <% } %>

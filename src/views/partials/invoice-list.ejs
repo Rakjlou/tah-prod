@@ -1,0 +1,15 @@
+<%# invoices : résumés de factures, avec bandName si elles viennent de plusieurs groupes %>
+<% const states = { draft: 'Brouillon', sent: 'À encaisser', paid: 'Payée', cancelled: 'Annulée' }; %>
+<ul class="list">
+    <% for (const invoice of invoices) { %>
+        <li>
+            <a class="row" href="/groupes/<%= invoice.bandId %>/factures/<%= invoice.id %>">
+                <strong><%= invoice.clientName %></strong>
+                <span class="amount"><%= formatEuros(invoice.cents) %></span>
+                <small><%= [invoice.bandName, invoice.number, invoice.issueDay && formatDay(invoice.issueDay)].filter(Boolean).join(' · ') %></small>
+                <% if (invoice.status === 'sent') { %><span class="tag"><%= states.sent %></span>
+                <% } else { %><small><%= states[invoice.status] %></small><% } %>
+            </a>
+        </li>
+    <% } %>
+</ul>

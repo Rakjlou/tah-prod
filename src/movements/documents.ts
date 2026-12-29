@@ -95,7 +95,14 @@ export class DocumentStore {
         for (const name of names) fs.rmSync(this.#path(name), { force: true });
     }
 
-    send(document: MovementDocument): RequestHandler {
+    /** Écrit un fichier fabriqué ici et renvoie son nom. */
+    store(content: Buffer): string {
+        const name = randomUUID();
+        fs.writeFileSync(this.#path(name), content, { mode: 0o600, flag: 'wx' });
+        return name;
+    }
+
+    send(document: Pick<MovementDocument, 'filename' | 'storedName'>): RequestHandler {
         return (_req, res, next) => {
             if (!document.storedName) throw new UserError(404, 'Ce fichier est resté dans Google Drive.');
             const type = INLINE_TYPES[path.extname(document.filename).toLowerCase()];

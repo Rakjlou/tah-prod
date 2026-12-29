@@ -26,6 +26,8 @@
     <% if (movement.unpaid > 0) { %><p class="muted">Il reste <%= formatEuros(movement.unpaid) %> à lier à un virement.</p><% } %>
 <% } %>
 
+<% if (movement.invoiceId) { %><p><a href="/groupes/<%= movement.bandId %>/factures/<%= movement.invoiceId %>">Voir la facture</a></p><% } %>
+
 <h2>Justificatifs</h2>
 <% if (documents.length > 0) { %>
     <ul class="list">
@@ -58,8 +60,8 @@
 <% if (editable) { %>
     <h2>Modifier</h2>
     <form class="panel" method="post" action="<%= url %>/<%= movement.id %>">
-        <%- include('partials/movement-fields', { locked: movement.linked }) %>
-        <% if (movement.linked) { %><p class="muted">Le montant et le sens viennent du virement lié.</p><% } %>
+        <%- include('partials/movement-fields', { locked }) %>
+        <% if (locked) { %><p class="muted">Le montant et le sens viennent <%= movement.linked ? 'du virement lié' : 'de la facture' %>.</p><% } %>
         <button class="button primary">Enregistrer</button>
     </form>
 

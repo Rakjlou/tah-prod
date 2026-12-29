@@ -1,0 +1,9 @@
+<div class="heading">
+    <h1>Factures</h1>
+    <% if (!currentBand.archived) { %><a class="button primary" href="<%= url %>/nouvelle">Nouvelle facture</a><% } %>
+</div>
+<% if (invoices.length > 0) { %>
+    <%- include('partials/invoice-list') %>
+<% } else { %>
+    <p class="muted">Aucune facture pour l'instant.</p>
+<% } %>

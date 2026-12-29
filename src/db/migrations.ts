@@ -33,6 +33,16 @@ export const MIGRATIONS: readonly Migration[] = [
         name: 'virements-mis-de-cote',
         // Virements qui ne concernent aucun groupe : frais bancaires, passages d'un compte à l'autre...
         up: (db) => db.exec('ALTER TABLE qonto_transactions ADD COLUMN set_aside_at TEXT')
+    },
+    {
+        name: 'factures',
+        up: (db) =>
+            db.exec(`
+                -- PDF gardé tel qu'il a été émis, dans le dossier documents/
+                ALTER TABLE invoices ADD COLUMN pdf_name TEXT;
+                -- Facture que celle-ci annule et remplace
+                ALTER TABLE invoices ADD COLUMN replaces_id INTEGER REFERENCES invoices(id);
+            `)
     }
 ];
 
