@@ -20,7 +20,7 @@ describe('Connexion', () => {
         addCredential(test.db, band.id, 'batteur');
 
         for (const [username, heading] of [
-            ['admin', 'Groupes'],
+            ['admin', 'Virements'],
             ['orage@example.org', 'Orage'],
             ['batteur', 'Orage']
         ] as const) {

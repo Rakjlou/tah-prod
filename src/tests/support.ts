@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Express } from 'express';
 import request from 'supertest';
-import { createApp } from '../app.ts';
+import { createApp, type AppOptions } from '../app.ts';
 import { ROLE } from '../auth/accounts.ts';
 import { hashPassword } from '../auth/passwords.ts';
 import { Database } from '../db/database.ts';
@@ -26,11 +27,11 @@ export interface TestApp {
     close: () => void;
 }
 
-export function createTestApp(): TestApp {
+export function createTestApp(options: Partial<AppOptions> = {}): TestApp {
     const db = createTestDatabase();
     const sessionDb = new Database(':memory:');
     const documentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tahprod-'));
-    const app = createApp({ db, sessionDb, documentsDir, sessionSecret: 'secret-de-test', sessionMaxAge: 60_000 });
+    const app = createApp({ db, sessionDb, documentsDir, sessionSecret: 'secret-de-test', sessionMaxAge: 60_000, ...options });
     return {
         app,
         db,
@@ -90,11 +91,28 @@ export function addMovement(
     ).id;
 }
 
-export function addLink(db: Database, movementId: number, signedEuros: number): void {
+export function addTransfer(
+    db: Database,
+    signedEuros: number,
+    { qontoId = randomUUID() as string, label = 'Festival des Rives', status = 'completed' } = {}
+): number {
+    return db.run(
+        `INSERT INTO qonto_transactions (qonto_id, amount, currency, side, settled_at, label, reference, status)
+         VALUES (?, ?, 'EUR', ?, '2026-12-27T23:30:00Z', ?, 'Cachet', ?)`,
+        qontoId,
+        Math.abs(signedEuros),
+        signedEuros < 0 ? 'debit' : 'credit',
+        label,
+        status
+    ).id;
+}
+
+export function addLink(db: Database, movementId: number, signedEuros: number, qontoId = 'virement-1'): void {
     db.run(
         `INSERT INTO qonto_transaction_links (transaction_id, qonto_id, qonto_label, qonto_settled_at, allocated_amount)
-         VALUES (?, 'virement-1', 'Festival des Rives', '2026-12-01T23:30:00Z', ?)`,
+         VALUES (?, ?, 'Festival des Rives', '2026-12-01T23:30:00Z', ?)`,
         movementId,
+        qontoId,
         signedEuros
     );
 }

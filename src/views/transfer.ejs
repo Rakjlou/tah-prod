@@ -1,0 +1,103 @@
+<p><a href="/virements">Virements</a></p>
+<h1><%= transfer.label %></h1>
+<p class="balance"><%= formatEuros(signedCents(transfer), true) %></p>
+<small><%= [formatDay(transfer.day), transfer.details].filter(Boolean).join(' · ') %></small>
+<% if (!transfer.completed) { %><p class="notice error spaced">Ce virement a été annulé par la banque.</p><% } %>
+
+<% if (links.length > 0) { %>
+    <h2>Mouvements liés</h2>
+    <ul class="list">
+        <% for (const link of links) { %>
+            <li class="row">
+                <a href="/groupes/<%= link.movement.bandId %>/mouvements/<%= link.movement.id %>"><%= link.movement.description %></a>
+                <span class="amount"><%= formatEuros(link.cents) %></span>
+                <small><%= link.bandName %></small>
+                <form method="post" action="/virements/<%= transfer.id %>/liens/<%= link.id %>/retirer" data-confirm="Retirer ce lien ? Le mouvement repassera en attente.">
+                    <button class="button">Retirer le lien</button>
+                </form>
+            </li>
+        <% } %>
+    </ul>
+<% } %>
+
+<% if (transfer.setAside) { %>
+    <p class="notice spaced">Ce virement est mis de côté : il ne concerne aucun groupe.</p>
+    <form method="post" action="/virements/<%= transfer.id %>/remettre"><button class="button">Remettre dans la liste</button></form>
+<% } else if (transfer.completed && transfer.remaining > 0) { %>
+    <% if (links.length > 0) { %><p>Il reste <strong><%= formatEuros(transfer.remaining) %></strong> à attribuer.</p><% } %>
+    <% const exact = candidates.filter((candidate) => candidate.exact), others = candidates.filter((candidate) => !candidate.exact); %>
+
+    <% if (exact.length > 0) { %>
+        <h2>Déjà saisi ?</h2>
+        <ul class="list">
+            <% for (const { movement, bandName } of exact.slice(0, 5)) { %>
+                <li class="row">
+                    <strong><%= movement.description %></strong>
+                    <form method="post" action="/virements/<%= transfer.id %>/lier">
+                        <button class="button" name="movement" value="<%= movement.id %>">Lier</button>
+                    </form>
+                    <small><%= [bandName, formatDay(movement.day), formatEuros(movement.unpaid)].join(' · ') %></small>
+                </li>
+            <% } %>
+        </ul>
+    <% } %>
+
+    <h2>Créer <%= forms.length > 1 ? 'les mouvements' : 'le mouvement' %></h2>
+    <form class="panel" method="post" action="/virements/<%= transfer.id %>/attribuer">
+        <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
+        <input type="hidden" name="remaining" value="<%= transfer.remaining %>">
+        <% for (const [index, form] of forms.entries()) { %>
+            <fieldset class="share">
+                <% if (forms.length > 1) { %><legend>Part <%= index + 1 %></legend><% } %>
+                <div class="fields">
+                    <label class="field">Groupe
+                        <select name="band" required>
+                            <option value="">Choisir</option>
+                            <% for (const band of bandChoices) { %>
+                                <option value="<%= band.id %>" <%= String(band.id) === form.band ? 'selected' : '' %>><%= band.name %></option>
+                            <% } %>
+                        </select>
+                    </label>
+                    <label class="field">Catégorie
+                        <select name="category" required>
+                            <option value="">Choisir</option>
+                            <% for (const category of categories) { %>
+                                <option value="<%= category.id %>" <%= String(category.id) === form.category ? 'selected' : '' %>><%= category.name %></option>
+                            <% } %>
+                        </select>
+                    </label>
+                    <label class="field">Montant <input name="amount" inputmode="decimal" value="<%= form.amount %>" autocomplete="off" required></label>
+                    <label class="field wide">Description <input name="description" value="<%= form.description %>" maxlength="500" required></label>
+                </div>
+            </fieldset>
+        <% } %>
+        <div class="actions">
+            <button class="button primary">Créer et valider</button>
+            <button class="button" name="action" value="ajouter" formnovalidate>Partager avec un autre groupe</button>
+            <% if (forms.length > 1) { %><button class="button" name="action" value="retirer" formnovalidate>Retirer la dernière part</button><% } %>
+        </div>
+    </form>
+
+    <% if (others.length > 0) { %>
+        <details class="panel spaced">
+            <summary>Lier à un mouvement d'un autre montant</summary>
+            <form method="post" action="/virements/<%= transfer.id %>/lier">
+                <label class="field">Mouvement
+                    <select name="movement" required>
+                        <option value="">Choisir</option>
+                        <% for (const { movement, bandName } of others) { %>
+                            <option value="<%= movement.id %>"><%= [bandName, movement.description, formatDay(movement.day), formatEuros(movement.unpaid)].join(' · ') %></option>
+                        <% } %>
+                    </select>
+                </label>
+                <p class="muted">Utile si un virement paie plusieurs mouvements, ou si un mouvement est payé en plusieurs fois.</p>
+                <button class="button">Lier</button>
+            </form>
+        </details>
+    <% } %>
+
+    <form class="spaced" method="post" action="/virements/<%= transfer.id %>/mettre-de-cote">
+        <button class="button">Mettre de côté</button>
+        <small>Pour ce qui ne concerne aucun groupe, comme des frais bancaires.</small>
+    </form>
+<% } %>

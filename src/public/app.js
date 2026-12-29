@@ -10,7 +10,13 @@ if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.clien
 
 document.addEventListener('submit', (event) => {
     const question = event.target.dataset.confirm;
-    if (question && !window.confirm(question)) event.preventDefault();
+    if (question && !window.confirm(question)) return event.preventDefault();
+
+    const { busy } = event.target.dataset;
+    if (busy) {
+        event.submitter.disabled = true;
+        event.submitter.textContent = busy;
+    }
 });
 
 // Ne propose que les catégories qui conviennent au sens choisi

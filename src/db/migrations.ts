@@ -28,6 +28,11 @@ export const MIGRATIONS: readonly Migration[] = [
                 -- Nom du fichier dans le dossier documents/ ; vide pour un fichier resté dans Google Drive
                 ALTER TABLE transaction_documents ADD COLUMN stored_name TEXT;
             `)
+    },
+    {
+        name: 'virements-mis-de-cote',
+        // Virements qui ne concernent aucun groupe : frais bancaires, passages d'un compte à l'autre...
+        up: (db) => db.exec('ALTER TABLE qonto_transactions ADD COLUMN set_aside_at TEXT')
     }
 ];
 

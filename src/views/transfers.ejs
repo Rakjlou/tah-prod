@@ -1,0 +1,40 @@
+<div class="heading">
+    <div>
+        <h1>Virements</h1>
+        <small><%= lastRun ? `Lus chez Qonto le ${lastRun}` : 'Pas encore lus chez Qonto' %></small>
+    </div>
+    <% if (configured) { %>
+        <form method="post" action="/virements/actualiser" data-busy="Lecture en cours">
+            <button class="button">Actualiser</button>
+        </form>
+    <% } %>
+</div>
+<% if (!configured) { %>
+    <p class="notice spaced">La clé API Qonto n'est pas renseignée. Elle s'ajoute dans la configuration de la version actuelle, ou dans le fichier .env.</p>
+<% } %>
+<% if (findingCount > 0) { %>
+    <p class="notice spaced"><a href="/virements/verification"><%= findingCount %> point<%= findingCount > 1 ? 's' : '' %> à vérifier</a> dans les rapprochements enregistrés.</p>
+<% } %>
+
+<p class="views">
+    <% for (const [key, text] of [['', 'À attribuer'], ['attribues', 'Attribués'], ['de-cote', 'Mis de côté']]) { %>
+        <a href="/virements<%= key && `?vue=${key}` %>" <%- key === view ? 'aria-current="true"' : '' %>><%= text %></a>
+    <% } %>
+</p>
+
+<% if (transfers.length > 0) { %>
+    <ul class="list">
+        <% for (const transfer of transfers) { const isPartial = transfer.remaining > 0 && transfer.remaining < transfer.cents; %>
+            <li>
+                <a class="row" href="/virements/<%= transfer.id %>">
+                    <strong><%= transfer.label %></strong>
+                    <span class="amount <%= transfer.type %>"><%= formatEuros(signedCents(transfer), true) %></span>
+                    <small><%= [formatDay(transfer.day), transfer.details].filter(Boolean).join(' · ') %></small>
+                    <% if (isPartial) { %><span class="tag">Reste <%= formatEuros(transfer.remaining) %></span><% } %>
+                </a>
+            </li>
+        <% } %>
+    </ul>
+<% } else { %>
+    <p class="muted"><%= view ? 'Aucun virement ici.' : 'Tout est attribué.' %></p>
+<% } %>
