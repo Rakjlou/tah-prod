@@ -10,4 +10,4 @@ http = true
 
 [health]
 path = "/health"
-timeout = 30
+timeout = 120
