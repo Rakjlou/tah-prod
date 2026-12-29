@@ -81,7 +81,7 @@ Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
    sudo rak run tah-prod -- .node/bin/node src/cli/import-drive.ts /srv/apps/tah-prod/data/drive-import
    ```
 
-6. Before the first invoice, set the numbering in Qonto so that it continues the previous one. The API key needs write access to clients and invoices.
+6. New invoices follow the numbering of Qonto (`F-2027-001`), a series separate from the one of version 1. The API key needs write access to clients and invoices.
 7. In "Virements", assign the transfers that matter and set the older ones aside.
 
 Everyone has to log in again. To go back, stop this version and start version 1 on the copy made at step 2: anything entered in between is lost.
