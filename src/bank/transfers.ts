@@ -87,6 +87,15 @@ export function getTransfer(db: Database, id: number): Transfer {
     return toTransfer(row);
 }
 
+/** Met de côté tout ce qui reste à attribuer et date d'avant ce jour. Renvoie le nombre de virements. */
+export function setAsideBefore(db: Database, day: string): number {
+    const old = listTransfers(db, 'toAssign').filter((transfer) => transfer.day !== null && transfer.day < day);
+    db.transaction(() => {
+        for (const { id } of old) setAside(db, id, true);
+    });
+    return old.length;
+}
+
 export function setAside(db: Database, id: number, aside: boolean): void {
     db.run(`UPDATE qonto_transactions SET set_aside_at = ${aside ? 'CURRENT_TIMESTAMP' : 'NULL'} WHERE id = ?`, id);
 }

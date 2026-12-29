@@ -1,5 +1,4 @@
 import { Router, type Request, type Response } from 'express';
-import { findBand } from '../bands/bands.ts';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listCategories } from '../movements/movements.ts';
@@ -9,6 +8,7 @@ import { accountOf, bandOf, requireAdmin } from '../web/access.ts';
 import { field, idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
+import { archivePdf, renderPdf } from './archive.ts';
 import { EMPTY_LINE, emptyForm, formatQuantity, formFrom, MAX_LINES, parseForm, readForm, type InvoiceForm } from './form.ts';
 import {
     cancelInvoice,
@@ -21,12 +21,10 @@ import {
     listAllInvoices,
     listInvoices,
     setPaid,
-    setPdfName,
     updateDraft,
     type Invoice,
     type InvoiceKey
 } from './invoices.ts';
-import { renderInvoice } from './pdf.ts';
 
 /** Factures d'un groupe déjà ouvert par openBand, communes au groupe et à l'admin. */
 export function invoiceRoutes(db: Database, documents: DocumentStore): Router {
@@ -34,20 +32,6 @@ export function invoiceRoutes(db: Database, documents: DocumentStore): Router {
     const listUrl = (res: Response) => `/groupes/${bandOf(res).id}/factures`;
     const keyOf = (req: Request, res: Response): InvoiceKey => ({ bandId: bandOf(res).id, id: idParam(req, 'id') });
     const incomeCategories = () => listCategories(db).filter(({ type }) => type !== 'expense');
-
-    /**
-     * PDF d'une facture émise, fabriqué une seule fois puis gardé : il ne change
-     * plus, même si l'adresse ou l'IBAN de l'association changent.
-     */
-    const storePdf = async (key: InvoiceKey): Promise<string> => {
-        const invoice = getInvoice(db, key);
-        if (invoice.pdfName) return invoice.pdfName;
-        const name = documents.store(await render(invoice));
-        if (!setPdfName(db, invoice.id, name)) documents.discard([name]);
-        return getInvoice(db, key).pdfName!;
-    };
-    const render = (invoice: Invoice) =>
-        renderInvoice(invoice, getAssociation(db), findBand(db, invoice.bandId)!.name);
 
     router.get('/', (_req, res) => {
         renderPage(res, 'invoices', {
@@ -124,10 +108,10 @@ export function invoiceRoutes(db: Database, documents: DocumentStore): Router {
         if (invoice.status === 'draft' || !invoice.number) {
             res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="brouillon.pdf"' });
             res.set('Cache-Control', 'private, no-store');
-            res.end(await render({ ...invoice, number: null }));
+            res.end(await renderPdf(db, { ...invoice, number: null }));
             return;
         }
-        const storedName = await storePdf(invoice);
+        const storedName = await archivePdf(db, documents, invoice);
         documents.send({ filename: `${invoice.number.replace(/[^\w-]/g, '_')}.pdf`, storedName })(req, res, next);
     });
 
@@ -136,7 +120,7 @@ export function invoiceRoutes(db: Database, documents: DocumentStore): Router {
         const category = field(req, 'category');
         if (!category) throw new UserError(422, 'Choisis une catégorie, ou « Pas de mouvement ».');
         const number = issueInvoice(db, key, category === 'aucune' ? null : Number(category) || 0, accountOf(res).username);
-        await storePdf(key);
+        await archivePdf(db, documents, key);
         flash(req, 'success', `Facture ${number} émise.${category === 'aucune' ? '' : ' Son mouvement attend le paiement.'}`);
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });

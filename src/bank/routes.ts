@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { Database } from '../db/database.ts';
-import { formatInstant } from '../dates.ts';
+import { formatDay, formatInstant, isDay } from '../dates.ts';
 import { eurosFromCents, formatEuros, parseEuros } from '../money.ts';
 import { listCategories } from '../movements/movements.ts';
 import { UserError } from '../user-error.ts';
@@ -11,7 +11,7 @@ import { flash } from '../web/session.ts';
 import { audit } from './audit.ts';
 import { assignTransfer, linkMovement, listCandidates, listLinks, unlink, type Share } from './matching.ts';
 import type { QontoSync } from './sync.ts';
-import { getTransfer, listTransfers, setAside, type Transfer, type TransferFilter } from './transfers.ts';
+import { getTransfer, listTransfers, setAside, setAsideBefore, type Transfer, type TransferFilter } from './transfers.ts';
 
 /** Une part du virement, telle que saisie. */
 interface ShareForm {
@@ -27,6 +27,7 @@ const MAX_SHARES = 20;
 export function transferRoutes(db: Database, sync: QontoSync): Router {
     const router = Router();
     router.use(requireAdmin);
+    const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
     const target = (req: Request) => getTransfer(db, idParam(req, 'id'));
 
     router.get('/', (req, res) => {
@@ -44,7 +45,15 @@ export function transferRoutes(db: Database, sync: QontoSync): Router {
 
     router.post('/actualiser', async (req, res) => {
         const added = await sync.run();
-        flash(req, 'success', added === 0 ? 'Aucun nouveau virement.' : `${added} nouveau${added > 1 ? 'x' : ''} virement${added > 1 ? 's' : ''}.`);
+        flash(req, 'success', added === 0 ? 'Aucun nouveau virement.' : `${plural(added, 'nouveau virement', 'nouveaux virements')}.`);
+        res.redirect(303, '/virements');
+    });
+
+    router.post('/mettre-de-cote', (req, res) => {
+        const day = field(req, 'before');
+        if (!isDay(day)) throw new UserError(422, 'Choisis une date.');
+        const count = setAsideBefore(db, day);
+        flash(req, 'success', `${plural(count, 'virement antérieur', 'virements antérieurs')} au ${formatDay(day)} mis de côté.`);
         res.redirect(303, '/virements');
     });
 

@@ -56,8 +56,10 @@ describe('Connexion', () => {
 
     it('accepte les mots de passe enregistrés par la version 1', async () => {
         // Empreinte produite par la librairie bcrypt, préfixe $2b$ et 10 tours
-        const { default: legacy } = await import('bcrypt' as string);
-        test.db.run("INSERT INTO users (username, password, role) VALUES ('ancien', ?, 1)", await legacy.hash('été-2025', 10));
+        test.db.run(
+            "INSERT INTO users (username, password, role) VALUES ('ancien', ?, 1)",
+            '$2b$10$K4SzkifPw/.L3EihZDHLYO8JrZKA5aueTTAmAfuWTDvOlbkCTGOLm'
+        );
         await logIn({ username: 'ancien', password: 'été-2025' }).expect(303);
         await logIn({ username: 'ancien', password: 'ete-2025' }).expect(401);
     });

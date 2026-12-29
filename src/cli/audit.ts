@@ -3,7 +3,7 @@ import { Database } from '../db/database.ts';
 
 const file = process.argv[2];
 if (!file) {
-    console.error('Usage : npm run next:audit -- chemin/vers/une-copie-de-tahprod.db');
+    console.error('Usage : npm run audit -- chemin/vers/une-copie-de-tahprod.db');
     process.exit(2);
 }
 

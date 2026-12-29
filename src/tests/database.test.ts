@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -69,10 +68,7 @@ describe('Migrations', () => {
 
     /** Crée la base exactement comme la version 1. */
     function createLegacySchema(): void {
-        const { SCHEMA_OPERATIONS } = createRequire(import.meta.url)('../../lib/db/schema.js') as {
-            SCHEMA_OPERATIONS: { sql: string }[];
-        };
-        for (const { sql } of SCHEMA_OPERATIONS) db.exec(sql);
+        db.exec(fs.readFileSync(path.join(import.meta.dirname, 'legacy-schema.sql'), 'utf8'));
     }
 
     const schemaOf = (from: Database) =>

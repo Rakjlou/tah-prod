@@ -6,7 +6,7 @@ version = 1
 run = "./deploy/build.sh"
 
 [process.web]
-run = "exec env LISTEN_HOST=127.0.0.1 .node/bin/node server.js"
+run = "exec env LISTEN_HOST=127.0.0.1 .node/bin/node src/main.ts"
 http = true
 
 [health]

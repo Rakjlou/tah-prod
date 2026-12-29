@@ -224,6 +224,16 @@ describe('Page des virements', () => {
         assert.equal(listMovements(test.db, other)[0]!.cents, 350);
     });
 
+    it('met de côté tous les anciens virements à attribuer', async () => {
+        const [old, recent, assigned] = [addTransfer(test.db, 10), addTransfer(test.db, 10), addTransfer(test.db, 10)];
+        for (const id of [old, assigned]) test.db.run("UPDATE qonto_transactions SET settled_at = '2025-05-01T10:00:00Z' WHERE id = ?", id);
+        await send(admin, `/virements/${assigned}/attribuer`, share()).expect(303);
+        await send(admin, '/virements/mettre-de-cote', { before: 'hier' }).expect(422);
+        await send(admin, '/virements/mettre-de-cote', { before: '2026-01-01' }).expect(303);
+        assert.deepEqual(listTransfers(test.db, 'toAssign').map(({ id }) => id), [recent]);
+        assert.deepEqual(listTransfers(test.db, 'setAside').map(({ id }) => id), [old]);
+    });
+
     it('refuse une saisie incomplète', async () => {
         const id = addTransfer(test.db, 10);
         for (const change of [{ band: '' }, { category: '' }, { amount: '0' }, { amount: '-1' }, { description: '' }, { band: '999' }]) {

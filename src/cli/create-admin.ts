@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { createAdmin } from '../auth/accounts.ts';
@@ -33,7 +34,9 @@ try {
     process.stdout.write('\n');
     if (password.length < MIN_PASSWORD_LENGTH) throw new Error('Mot de passe trop court');
 
-    const db = openDatabase(resolveDataDir(process.env));
+    const dataDir = resolveDataDir(process.env);
+    fs.mkdirSync(dataDir, { recursive: true });
+    const db = openDatabase(dataDir);
     createAdmin(db, username, await hashPassword(password));
     db.close();
     console.log(`Compte admin « ${username} » créé`);

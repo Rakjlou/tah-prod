@@ -4,7 +4,7 @@
 # temporary directory.
 set -eu
 
-NODE_VERSION=22.24.0
+NODE_VERSION=26.15.1
 
 cd "$(dirname "$0")/.."
 
@@ -34,10 +34,7 @@ tar -xzf "$tmp/$archive" -C .node --strip-components=1
 PATH="$PWD/.node/bin:$PATH"
 export PATH npm_config_cache="$tmp/npm"
 
-# The project's own postinstall asks questions on the terminal: skip all install
-# scripts, then run those of the two native modules.
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-npm rebuild sqlite3 bcrypt
 
-# Fail the build, not the start, when a native module does not load.
-node -e "require('sqlite3'); require('bcrypt')"
+# Fail the build, not the start, when a dependency is missing.
+node -e "import('./src/app.ts').catch((error) => { console.error(error); process.exit(1); })"
