@@ -36,3 +36,14 @@ for (const select of document.querySelectorAll('[data-category]')) {
     for (const radio of radios) radio.addEventListener('change', update);
     update();
 }
+
+// N'affiche que les champs utiles au type choisi
+for (const label of document.querySelectorAll('[data-show-for]')) {
+    const radios = label.closest('form').querySelectorAll('[name=kind]');
+    const update = () => {
+        label.hidden = ![...radios].some((radio) => radio.checked && radio.value === label.dataset.showFor);
+        label.querySelector('input').required = !label.hidden;
+    };
+    for (const radio of radios) radio.addEventListener('change', update);
+    update();
+}

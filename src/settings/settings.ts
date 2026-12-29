@@ -14,56 +14,41 @@ export function setSetting(db: Database, key: string, value: string): void {
     );
 }
 
-/** Ce qui figure sur toutes les factures. */
-export interface Association {
-    name: string;
-    address: string;
-    siret: string;
+/** Motifs d'absence de TVA que Qonto sait imprimer. */
+export const VAT_EXEMPTIONS = {
+    S293B: 'Franchise en base, art. 293 B du CGI',
+    S261: 'Exonération, art. 261 du CGI',
+    '': 'Autre, avec la mention ci-dessous'
+};
+
+/** Ce que Tah Prod demande à Qonto d'écrire sur les factures. Le reste se règle dans Qonto. */
+export interface InvoiceSettings {
+    vatExemption: string;
     vatMention: string;
-    iban: string;
-    bic: string;
-    bankName: string;
-    footer: string;
-    invoicePrefix: string;
-    paymentDelayDays: string;
-    latePenaltyRate: string;
+    paymentDays: string;
 }
 
 /** Clé de chaque réglage dans la base, et sa valeur tant qu'il n'est pas renseigné. */
-const ASSOCIATION: Record<keyof Association, [key: string, fallback: string]> = {
-    name: ['association_name', ''],
-    address: ['association_address', ''],
-    siret: ['association_siret', ''],
-    vatMention: ['tva_mention', 'TVA non applicable, art. 293 B du CGI'],
-    iban: ['iban', ''],
-    bic: ['bic', ''],
-    bankName: ['bank_name', ''],
-    footer: ['custom_footer', ''],
-    invoicePrefix: ['invoice_prefix', 'FAC'],
-    paymentDelayDays: ['payment_delay_days', '30'],
-    latePenaltyRate: ['late_penalty_rate', "3 fois le taux d'intérêt légal"]
+const INVOICE_SETTINGS: Record<keyof InvoiceSettings, [key: string, fallback: string]> = {
+    vatExemption: ['invoice_vat_exemption', 'S293B'],
+    vatMention: ['invoice_vat_mention', ''],
+    paymentDays: ['payment_delay_days', '30']
 };
 
-export function getAssociation(db: Database): Association {
+export function getInvoiceSettings(db: Database): InvoiceSettings {
+    // Un réglage vidé exprès reste vide
+    const read = (key: string) => db.get<{ value: string | null }>('SELECT value FROM config WHERE key = ?', key)?.value;
     return Object.fromEntries(
-        Object.entries(ASSOCIATION).map(([name, [key, fallback]]) => [name, getSetting(db, key) ?? fallback])
-    ) as unknown as Association;
+        Object.entries(INVOICE_SETTINGS).map(([name, [key, fallback]]) => [name, read(key) ?? fallback])
+    ) as unknown as InvoiceSettings;
 }
 
-export function saveAssociation(db: Database, association: Association): void {
+export function saveInvoiceSettings(db: Database, settings: InvoiceSettings): void {
     db.transaction(() => {
-        for (const [name, [key]] of Object.entries(ASSOCIATION)) {
-            setSetting(db, key, association[name as keyof Association]);
+        for (const [name, [key]] of Object.entries(INVOICE_SETTINGS)) {
+            setSetting(db, key, settings[name as keyof InvoiceSettings]);
         }
     });
-}
-
-/** Vérifie la clé de contrôle d'un IBAN, qui repère les fautes de frappe. */
-export function isIban(value: string): boolean {
-    const compact = value.replace(/\s/g, '').toUpperCase();
-    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return false;
-    const digits = [...compact.slice(4), ...compact.slice(0, 4)].map((character) => parseInt(character, 36)).join('');
-    return BigInt(digits) % 97n === 1n;
 }
 
 /** 14 chiffres, espaces ignorés. */

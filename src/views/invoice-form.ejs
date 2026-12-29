@@ -1,21 +1,34 @@
 <h1><%= title %></h1>
-<% if (invoice?.replaces) { %><p class="muted">Une fois émise, elle annulera et remplacera la facture <%= invoice.replaces.number %>.</p><% } %>
 <form class="panel spaced" method="post" action="<%= invoice ? `${url}/${invoice.id}` : url %>">
     <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
     <h2>Client</h2>
+    <fieldset class="choice">
+        <legend>Type</legend>
+        <% for (const [value, text] of [['structure', 'Structure'], ['personne', 'Personne']]) { %>
+            <label><input type="radio" name="kind" value="<%= value %>" <%= form.kind === value ? 'checked' : '' %>> <%= text %></label>
+        <% } %>
+    </fieldset>
     <div class="fields">
-        <label class="field">Nom <input name="clientName" value="<%= form.clientName %>" required></label>
-        <label class="field">SIRET, pour une structure <input name="clientSiret" value="<%= form.clientSiret %>" inputmode="numeric"></label>
-        <label class="field wide">Adresse <textarea name="clientAddress" rows="3" required><%= form.clientAddress %></textarea></label>
+        <label class="field" data-show-for="personne">Prénom <input name="firstName" value="<%= form.firstName %>" maxlength="60"></label>
+        <label class="field">Nom <input name="name" value="<%= form.name %>" maxlength="250" required></label>
+        <label class="field" data-show-for="structure">SIRET ou numéro fiscal <input name="siret" value="<%= form.siret %>" maxlength="20"></label>
+        <label class="field">E-mail, facultatif <input name="email" type="email" value="<%= form.email %>" maxlength="250"></label>
+        <label class="field wide">Rue <input name="street" value="<%= form.street %>" maxlength="250" required></label>
+        <label class="field">Code postal <input name="zip" value="<%= form.zip %>" maxlength="20" required></label>
+        <label class="field">Ville <input name="city" value="<%= form.city %>" maxlength="50" required></label>
+        <label class="field">Pays
+            <select name="country"><% for (const [code, name] of Object.entries(countries)) { %><option value="<%= code %>" <%= code === form.country ? 'selected' : '' %>><%= name %></option><% } %></select>
+        </label>
     </div>
 
     <h2>Prestations</h2>
     <% for (const [index, line] of form.lines.entries()) { %>
         <fieldset class="line">
             <legend>Ligne <%= index + 1 %></legend>
-            <label class="field">Description <input name="description" value="<%= line.description %>" maxlength="500"></label>
+            <label class="field">Titre <input name="title" value="<%= line.title %>" maxlength="40"></label>
             <label class="field">Quantité <input name="quantity" value="<%= line.quantity %>" inputmode="decimal"></label>
             <label class="field">Prix unitaire <input name="unitPrice" value="<%= line.unitPrice %>" inputmode="decimal" placeholder="0,00"></label>
+            <label class="field wide">Détails, facultatifs <textarea name="details" rows="2" maxlength="1800"><%= line.details %></textarea></label>
         </fieldset>
     <% } %>
     <div class="actions">
@@ -24,13 +37,11 @@
         <button class="button" name="action" value="ajouter" formnovalidate>Ajouter une ligne</button>
         <% if (form.lines.length > 1) { %><button class="button" name="action" value="retirer" formnovalidate>Retirer la dernière ligne</button><% } %>
     </div>
-    <label class="field spaced">Date de la prestation <input name="serviceDay" type="date" value="<%= form.serviceDay %>"></label>
-
-    <h2>Conditions de paiement</h2>
-    <label class="field">Délai <textarea name="paymentDelay" rows="2"><%= form.paymentDelay %></textarea></label>
-    <label class="field">Retard <textarea name="latePenalty" rows="2"><%= form.latePenalty %></textarea></label>
-    <label class="field">Frais de recouvrement <textarea name="recoveryFee" rows="2"><%= form.recoveryFee %></textarea></label>
-    <label class="field">Note interne, absente de la facture <textarea name="notes" rows="2"><%= form.notes %></textarea></label>
+    <div class="fields spaced">
+        <label class="field">Date de la prestation <input name="serviceDay" type="date" value="<%= form.serviceDay %>"></label>
+        <label class="field">Délai de paiement, en jours <input name="paymentDays" value="<%= form.paymentDays %>" inputmode="numeric" maxlength="2" required></label>
+        <label class="field wide">Note interne, absente de la facture <textarea name="notes" rows="2" maxlength="1000"><%= form.notes %></textarea></label>
+    </div>
 
     <div class="actions">
         <button class="button primary">Enregistrer le brouillon</button>

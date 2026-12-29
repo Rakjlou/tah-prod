@@ -231,8 +231,11 @@ a.row:hover strong { text-decoration: underline; }
 
 .wide { grid-column: 1 / -1; }
 
+.prose { white-space: pre-line; }
+
+.field:not([hidden]) { display: block; }
+
 .field {
-    display: block;
     margin-bottom: 1rem;
     font-weight: 600;
 }

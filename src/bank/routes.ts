@@ -10,6 +10,7 @@ import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
 import { audit } from './audit.ts';
 import { assignTransfer, linkMovement, listCandidates, listLinks, unlink, type Share } from './matching.ts';
+import type { QontoClient } from '../qonto/client.ts';
 import type { QontoSync } from './sync.ts';
 import { getTransfer, listTransfers, setAside, setAsideBefore, type Transfer, type TransferFilter } from './transfers.ts';
 
@@ -24,7 +25,7 @@ interface ShareForm {
 const VIEWS: Record<string, TransferFilter> = { '': 'toAssign', attribues: 'assigned', 'de-cote': 'setAside' };
 const MAX_SHARES = 20;
 
-export function transferRoutes(db: Database, sync: QontoSync): Router {
+export function transferRoutes(db: Database, qonto: QontoClient, sync: QontoSync): Router {
     const router = Router();
     router.use(requireAdmin);
     const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
@@ -37,7 +38,7 @@ export function transferRoutes(db: Database, sync: QontoSync): Router {
             section: 'transfers',
             view,
             transfers: listTransfers(db, VIEWS[view]!),
-            configured: sync.configured,
+            configured: qonto.configured,
             lastRun: sync.lastRun && formatInstant(sync.lastRun),
             findingCount: audit(db).length
         });

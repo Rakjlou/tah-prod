@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as fc from 'fast-check';
 import { linkMovement, unlink } from '../bank/matching.ts';
-import { today } from '../dates.ts';
+import { addDays, today } from '../dates.ts';
 import { archiveIssued } from '../invoices/archive.ts';
 import { formatQuantity, parseQuantity } from '../invoices/form.ts';
 import { getInvoice, lineCents, listInvoices, type Invoice } from '../invoices/invoices.ts';
 import { printable } from '../invoices/pdf.ts';
 import { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listMovements } from '../movements/movements.ts';
-import { getAssociation, isIban, setSetting } from '../settings/settings.ts';
+import { getInvoiceSettings, setSetting } from '../settings/settings.ts';
+import { FakeQonto } from './fake-qonto.ts';
 import {
     addAdmin,
     addBand,
@@ -25,32 +26,42 @@ import {
 
 type Agent = Awaited<ReturnType<typeof logInAs>>;
 
+let qonto: FakeQonto;
 let test: TestApp;
 let band: number;
 let adminId: number;
 let admin: Agent;
 let member: Agent;
-const year = today().slice(0, 4);
 
 beforeEach(async () => {
-    test = createTestApp();
+    qonto = new FakeQonto();
+    test = createTestApp({ qontoUrl: await qonto.start(), qontoKey: { login: 'asso', secret: 'cle' } });
     adminId = addAdmin(test.db);
     band = addBand(test.db, 'Orage').id;
     addCredential(test.db, band, 'batteur');
-    setSetting(test.db, 'association_name', 'Association Test');
-    setSetting(test.db, 'association_address', '1 rue des Essais\n75000 Paris');
     admin = await logInAs(test.app, 'admin');
     member = await logInAs(test.app, 'batteur');
 });
-afterEach(() => test.close());
+afterEach(async () => {
+    await test.qontoInvoices.catchUp();
+    test.close();
+    qonto.stop();
+});
 
 const url = (id: number | string = '', bandId = band) => `/groupes/${bandId}/factures${id === '' ? '' : `/${id}`}`;
 const send = (agent: Agent, path: string, values: Record<string, string | string[]> = {}) =>
     agent.post(path).type('form').send(values);
 const fields = (changes: Record<string, string | string[]> = {}) => ({
-    clientName: 'Mairie des Rives',
-    clientAddress: '2 place du Marché\n13000 Marseille',
-    description: ['Concert', 'Déplacement'],
+    kind: 'structure',
+    name: 'Mairie des Rives',
+    siret: '123 456 789 00012',
+    street: '2 place du Marché',
+    zip: '13000',
+    city: 'Marseille',
+    country: 'FR',
+    paymentDays: '30',
+    title: ['Concert', 'Déplacement'],
+    details: ['Première partie', ''],
     quantity: ['1', '2,5'],
     unitPrice: ['850', '0,33'],
     ...changes
@@ -68,14 +79,26 @@ const issued = async (category?: string) => {
     return id;
 };
 const actor = () => ({ userId: adminId, username: 'admin' });
-const pdf = async (id: number) => {
-    const response = await member.get(`${url(id)}/pdf`).buffer(true).parse((res, done) => {
+const pdf = async (id: number, which = 'pdf') => {
+    const response = await member.get(`${url(id)}/${which}`).buffer(true).parse((res, done) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => done(null, Buffer.concat(chunks)));
     }).expect(200);
     assert.equal(response.headers['content-type'], 'application/pdf');
     return response.body as Buffer;
+};
+
+/** Facture telle que la version 1 l'enregistrait. */
+const oldInvoice = async (status: string) => {
+    const { id } = test.db.run(
+        `INSERT INTO invoices (band_id, invoice_number, issue_date, client_name, client_address, total_amount, status)
+         VALUES (?, 'FAC-2025-004', '2025-03-01', 'Salle des fêtes', '3 rue Haute\n38000 Grenoble', 100, ?)`,
+        band,
+        status
+    );
+    test.db.run("INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total) VALUES (?, 'Concert', 1, 100, 100)", id);
+    return id;
 };
 
 describe('Brouillon de facture', () => {
@@ -87,7 +110,7 @@ describe('Brouillon de facture', () => {
 
     it('se modifie et se supprime', async () => {
         const id = await draft();
-        await send(member, url(id), fields({ description: 'Concert', quantity: '1', unitPrice: '900' })).expect(303);
+        await send(member, url(id), fields({ title: 'Concert', details: '', quantity: '1', unitPrice: '900' })).expect(303);
         assert.equal(read(id).cents, 90000);
         assert.match((await member.get(`${url(id)}/modifier`)).text, /value="900,00"/);
         await send(member, `${url(id)}/supprimer`).expect(303);
@@ -95,15 +118,21 @@ describe('Brouillon de facture', () => {
     });
 
     it('refuse une saisie incorrecte en gardant ce qui a été tapé', async () => {
-        const one = { description: 'Concert', quantity: '1', unitPrice: '10' };
+        const one = { title: 'Concert', details: '', quantity: '1', unitPrice: '10' };
         const cases: [Record<string, string>, RegExp][] = [
-            [{ ...one, clientName: '' }, /adresse du client/],
-            [{ ...one, clientSiret: '123' }, /14 chiffres/],
+            [{ ...one, name: '' }, /nom du client/],
+            [{ ...one, kind: 'personne' }, /prénom/],
+            [{ ...one, zip: '' }, /adresse complète/],
+            [{ ...one, country: 'XX' }, /pays/],
+            [{ ...one, email: 'moi' }, /e-mail/],
+            [{ ...one, siret: '123' }, /14 chiffres/],
+            [{ ...one, siret: '' }, /SIRET de la structure/],
             [{ ...one, serviceDay: '2026-02-30' }, /date de la prestation/],
             [{ ...one, quantity: '0' }, /quantité/],
             [{ ...one, unitPrice: '-3' }, /prix/],
-            [{ ...one, description: '' }, /description/],
-            [{ description: '', quantity: '1', unitPrice: '' }, /au moins une ligne/]
+            [{ ...one, title: '' }, /titre/],
+            [{ ...one, title: 'x'.repeat(41) }, /40 caractères/],
+            [{ title: '', details: '', quantity: '1', unitPrice: '' }, /au moins une ligne/]
         ];
         for (const [change, message] of cases) {
             const page = await send(member, url(), fields({ notes: 'Gardé', ...change })).expect(422);
@@ -124,14 +153,14 @@ describe('Émission', () => {
     it('donne la date du jour, un numéro, et crée le mouvement en attente', async () => {
         const id = await issued();
         const invoice = read(id);
-        assert.partialDeepStrictEqual(invoice, { number: `FAC-${year}-001`, status: 'sent', issueDay: today() });
+        assert.partialDeepStrictEqual(invoice, { number: `F-1`, status: 'sent', issueDay: today() });
         assert.partialDeepStrictEqual(findMovement(test.db, invoice.movementId!), {
             type: 'income',
             cents: 85083,
             day: null,
             validated: false,
             author: 'batteur',
-            description: `Facture FAC-${year}-001, Mairie des Rives`,
+            description: `Facture F-1, Mairie des Rives`,
             invoiceId: id
         });
     });
@@ -145,12 +174,38 @@ describe('Émission', () => {
         assert.equal(listMovements(test.db, band).length, 1);
     });
 
-    it('numérote sans trou, au-delà de 999, et sans compter les brouillons', async () => {
-        const last = await draft();
-        test.db.run('UPDATE invoices SET invoice_number = ?, status = ? WHERE id = ?', `FAC-${year}-999`, 'paid', last);
-        await draft();
-        assert.equal(read(await issued()).number, `FAC-${year}-1000`);
-        assert.equal(read(await issued()).number, `FAC-${year}-1001`);
+    it('envoie à Qonto le contenu exact, et réutilise un client identique', async () => {
+        setSetting(test.db, 'invoice_vat_mention', 'Association non assujettie');
+        await issue(await draft(member, { serviceDay: '2026-12-20' })).expect(303);
+        await issue(await draft(member, { siret: '12345678900012' })).expect(303);
+        await issue(await draft(member, { street: 'Ailleurs', siret: '12345678900012' })).expect(303);
+        await issue(await draft(member, { kind: 'personne', firstName: 'Ada', name: 'Lovelace' })).expect(303);
+        assert.deepEqual(qonto.invoices.map((each) => each.client_id), ['client-1', 'client-1', 'client-2', 'client-3']);
+        assert.partialDeepStrictEqual(qonto.clients[0], {
+            kind: 'company',
+            tax_identification_number: '12345678900012',
+            billing_address: { street_address: '2 place du Marché', zip_code: '13000', city: 'Marseille', country_code: 'FR' }
+        });
+        assert.partialDeepStrictEqual(qonto.clients[2], { kind: 'individual', first_name: 'Ada', last_name: 'Lovelace' });
+        assert.partialDeepStrictEqual(qonto.invoices[0], {
+            status: 'unpaid',
+            issue_date: today(),
+            due_date: addDays(today(), 30),
+            performance_start_date: '2026-12-20',
+            payment_methods: { iban: 'IBAN-principal' },
+            header: 'Groupe : Orage',
+            terms_and_conditions: 'Association non assujettie',
+            items: [
+                { title: 'Concert', description: 'Première partie', quantity: '1', unit_price: { value: '850.00' }, vat_rate: '0', vat_exemption_reason: 'S293B' },
+                { title: 'Déplacement', quantity: '2.5', unit_price: { value: '0.33' } }
+            ]
+        });
+    });
+
+    it("garde un numéro de Qonto déjà pris par la version 1", async () => {
+        test.db.run("UPDATE invoices SET invoice_number = 'F-1', status = 'paid' WHERE id = ?", await draft());
+        const id = await issued();
+        assert.equal(read(id).number, `F-1 (Qonto ${id})`);
     });
 
     it("n'enregistre rien si elle est refusée", async () => {
@@ -158,16 +213,18 @@ describe('Émission', () => {
         await issue(id, '').expect(422);
         await issue(id, '999').expect(422);
         await issue(id, String(categoryId(test.db, 'Studio'))).expect(422);
-        setSetting(test.db, 'association_address', '');
-        assert.match((await issue(id).expect(409)).text, /réglages/);
-        assert.partialDeepStrictEqual(read(id), { status: 'draft', number: null });
+        assert.deepEqual(qonto.writes, [], 'Qonto n\'est pas sollicité');
+        qonto.fault = { on: /finalize/, kind: 422 };
+        assert.match((await issue(id).expect(502)).text, /champ refusé/);
+        assert.deepEqual(qonto.invoices, [], 'le brouillon est retiré de Qonto');
+        assert.partialDeepStrictEqual(read(id), { status: 'draft', number: null, qontoId: null });
         assert.deepEqual(listMovements(test.db, band), []);
     });
 
     it('fige le contenu', async () => {
         const id = await issued();
         for (const agent of [member, admin]) {
-            await send(agent, url(id), fields({ clientName: 'Autre' })).expect(409);
+            await send(agent, url(id), fields({ name: 'Autre' })).expect(409);
             await agent.get(`${url(id)}/modifier`).expect(409);
             await send(agent, `${url(id)}/supprimer`).expect(409);
             await issue(id, undefined, agent).expect(409);
@@ -175,12 +232,48 @@ describe('Émission', () => {
         assert.equal(read(id).clientName, 'Mairie des Rives');
     });
 
-    it('garde le numéro donné par la version 1 dès le brouillon', async () => {
+    it("n'émet jamais deux fois si une réponse se perd", async () => {
+        for (const kind of ['before', 'after'] as const) {
+            qonto.invoices = [];
+            const id = await draft();
+            qonto.fault = { on: /finalize/, kind };
+            assert.match((await issue(id).expect(502)).text, /reprendra/);
+            assert.equal(read(id).status, 'draft');
+            await send(member, url(id), fields({ unitPrice: ['1', '1'] })).expect(409);
+            await send(member, `${url(id)}/supprimer`).expect(409);
+            assert.match((await member.get(url(id))).text, /interrompue/);
+
+            await issue(id).expect(303);
+            assert.deepEqual(qonto.invoices.map(({ status }) => status), ['unpaid'], kind);
+            assert.equal(read(id).number, qonto.invoices[0]!.number);
+        }
+        assert.equal(listMovements(test.db, band).length, 2);
+    });
+
+    it('ignore un deuxième clic', async () => {
         const id = await draft();
-        test.db.run('UPDATE invoices SET invoice_number = ? WHERE id = ?', `FAC-${year}-007`, id);
+        const codes = (await Promise.all([issue(id), issue(id)])).map(({ status }) => status).sort();
+        assert.deepEqual(codes, [303, 409]);
+        assert.equal(qonto.invoices.length, 1);
+    });
+
+    it("s'arrête si la facture change pendant l'échange avec Qonto", async () => {
+        const id = await draft();
+        const pending = issue(id).then((response) => response);
+        await send(member, url(id), fields({ unitPrice: ['1', '1'] }));
+        const { status } = await pending;
+        assert.equal(qonto.invoices.length, status === 303 ? 1 : 0);
+        if (status === 303) assert.equal(Number(qonto.invoices[0]!.total_amount.value) * 100, read(id).cents);
+    });
+
+    it("n'émet pas un brouillon déjà numéroté par la version 1", async () => {
+        const id = await draft();
+        test.db.run("UPDATE invoices SET invoice_number = 'FAC-2025-007' WHERE id = ?", id);
         await send(member, `${url(id)}/supprimer`).expect(409);
-        await issue(id).expect(303);
-        assert.equal(read(id).number, `FAC-${year}-007`);
+        await issue(id).expect(409);
+        await send(member, `${url(id)}/annuler`).expect(303);
+        assert.partialDeepStrictEqual(read(id), { number: 'FAC-2025-007', status: 'cancelled' });
+        assert.deepEqual(qonto.writes, []);
     });
 });
 
@@ -194,10 +287,27 @@ describe('Paiement', () => {
         linkMovement(test.db, second, movement, actor());
         assert.equal(read(id).status, 'paid');
         assert.equal(findMovement(test.db, movement).day, '2026-12-28');
+        await test.qontoInvoices.catchUp();
+        assert.partialDeepStrictEqual(qonto.invoices[0], { status: 'paid', paid_at: '2026-12-28' });
 
         const link = test.db.get<{ id: number }>('SELECT MAX(id) AS id FROM qonto_transaction_links')!.id;
         unlink(test.db, second, link);
         assert.equal(read(id).status, 'sent');
+        await test.qontoInvoices.catchUp();
+        assert.equal(qonto.invoices[0]!.status, 'unpaid');
+    });
+
+    it('Qonto apprend le paiement plus tard s\'il était en panne', async () => {
+        const id = await issued('aucune');
+        await test.qontoInvoices.catchUp();
+        qonto.fault = { on: /mark_as_paid/, kind: 'before' };
+        await send(member, `${url(id)}/payee`).expect(303);
+        await test.qontoInvoices.catchUp();
+        await test.qontoInvoices.catchUp();
+        assert.equal(qonto.invoices[0]!.status, 'paid');
+        const count = qonto.writes.length;
+        await test.qontoInvoices.catchUp();
+        assert.equal(qonto.writes.length, count, 'une seule fois');
     });
 
     it('le montant du mouvement ne peut plus différer de celui de la facture', async () => {
@@ -227,65 +337,82 @@ describe('Paiement', () => {
     });
 });
 
-describe('Correction et annulation', () => {
-    it("corriger émet une autre facture qui annule et remplace la première", async () => {
-        const first = await issued();
-        const response = await send(member, `${url(first)}/remplacer`).expect(303);
-        const second = Number(response.headers.location!.split('/').at(-2));
-        assert.equal(read(first).status, 'sent', "rien ne change tant que la nouvelle n'est pas émise");
-        await send(member, url(second), fields({ unitPrice: ['900', '0'] })).expect(303);
-        await issue(second).expect(303);
-
-        assert.partialDeepStrictEqual(read(first), { status: 'cancelled', number: `FAC-${year}-001`, movementId: null });
-        assert.partialDeepStrictEqual(read(second), { number: `FAC-${year}-002`, replaces: { id: first } });
-        assert.deepEqual(listMovements(test.db, band).map(({ cents }) => cents), [90000]);
+describe('Annulation', () => {
+    it('crée un avoir, garde la facture et retire son mouvement', async () => {
+        const id = await issued();
+        await send(member, `${url(id)}/annuler`).expect(303);
+        assert.partialDeepStrictEqual(read(id), { status: 'cancelled', number: 'F-1', creditNoteId: 'avoir-1' });
+        assert.deepEqual(listMovements(test.db, band), []);
+        assert.equal(qonto.invoices[0]!.status, 'canceled');
+        assert.match((await pdf(id, 'avoir')).toString(), /avoir-1/);
     });
 
     it("n'est plus possible une fois un paiement reçu", async () => {
         const id = await issued();
-        const replacement = Number(
-            (await send(member, `${url(id)}/remplacer`).expect(303)).headers.location!.split('/').at(-2)
-        );
         linkMovement(test.db, addTransfer(test.db, 100), read(id).movementId!, actor());
         await send(admin, `${url(id)}/annuler`).expect(409);
-        await send(admin, `${url(id)}/remplacer`).expect(409);
-        await issue(replacement).expect(409);
-        assert.partialDeepStrictEqual(read(replacement), { status: 'draft', number: null });
         assert.equal(read(id).status, 'sent');
+        assert.deepEqual(qonto.creditNotes, []);
     });
 
-    it('annuler garde la facture et retire son mouvement', async () => {
+    it('ne crée pas deux avoirs si une réponse se perd', async () => {
         const id = await issued();
+        qonto.fault = { on: /credit_notes/, kind: 'after' };
+        await send(member, `${url(id)}/annuler`).expect(502);
+        assert.equal(read(id).status, 'sent');
         await send(member, `${url(id)}/annuler`).expect(303);
-        assert.partialDeepStrictEqual(read(id), { status: 'cancelled', number: `FAC-${year}-001` });
-        assert.deepEqual(listMovements(test.db, band), []);
-        assert.equal(read(await issued()).number, `FAC-${year}-002`);
+        assert.partialDeepStrictEqual(read(id), { status: 'cancelled', creditNoteId: 'avoir-1' });
+        assert.equal(qonto.creditNotes.length, 1);
+    });
+
+    it("d'une facture de la version 1 ne passe pas par Qonto", async () => {
+        const id = await oldInvoice('sent');
+        await send(member, `${url(id)}/annuler`).expect(303);
+        assert.partialDeepStrictEqual(read(id), { status: 'cancelled', creditNoteId: null });
+        assert.deepEqual(qonto.writes, []);
+    });
+
+    it('dupliquer prépare une copie sans rien enregistrer', async () => {
+        const old = await oldInvoice('paid');
+        const page = await member.get(`${url(old)}/dupliquer`).expect(200);
+        for (const expected of [/value="Salle des fêtes"/, /value="3 rue Haute"/, /value="38000"/, /value="Grenoble"/]) {
+            assert.match(page.text, expected);
+        }
+        assert.equal(listInvoices(test.db, band).length, 1);
     });
 });
 
 describe('PDF', () => {
-    it("est gardé tel qu'émis, même si les réglages changent", async () => {
+    it('est copié de Qonto dès qu\'il est prêt, une seule fois', async () => {
+        qonto.pdfReady = false;
         const id = await issued();
+        assert.match((await member.get(`${url(id)}/pdf`).expect(503)).text, /prépare/);
+        qonto.draftPdf = true;
+        await member.get(`${url(id)}/pdf`).expect(503);
+        qonto.pdfReady = true;
+        await test.qontoInvoices.catchUp();
+        assert.equal(fs.readdirSync(test.documentsDir).length, 1);
+        qonto.stop();
+        assert.match((await pdf(id)).toString(), /facture-1/);
+    });
+
+    it('des factures de la version 1 est figé au démarrage', async () => {
+        const id = await oldInvoice('paid');
+        await draft();
+        await issued();
+        await test.qontoInvoices.catchUp();
+        const documents = new DocumentStore(test.db, test.documentsDir);
+        await archiveIssued(test.db, documents);
+        await archiveIssued(test.db, documents);
+        assert.equal(fs.readdirSync(test.documentsDir).length, 2);
         const original = await pdf(id);
         assert.equal(original.subarray(0, 5).toString(), '%PDF-');
         setSetting(test.db, 'association_name', 'Autre nom');
         assert.deepEqual(await pdf(id), original);
-        assert.equal(fs.readdirSync(test.documentsDir).length, 1);
     });
 
-    it('des factures émises par la version 1 est figé au démarrage', async () => {
-        const id = await draft();
-        await draft();
-        test.db.run("UPDATE invoices SET invoice_number = 'FAC-2025-004', status = 'paid' WHERE id = ?", id);
-        const documents = new DocumentStore(test.db, test.documentsDir);
-        await archiveIssued(test.db, documents);
-        await archiveIssued(test.db, documents);
-        assert.deepEqual(fs.readdirSync(test.documentsDir), [read(id).pdfName]);
-    });
-
-    it("d'un brouillon n'est pas gardé", async () => {
-        await pdf(await draft());
-        assert.deepEqual(fs.readdirSync(test.documentsDir), []);
+    it("n'existe pas pour un brouillon", async () => {
+        await member.get(`${url(await draft())}/pdf`).expect(404);
     });
 
     it('remplace les caractères que la police ne connaît pas', () => {
@@ -301,8 +428,8 @@ describe('Accès aux factures', () => {
         addCredential(test.db, other, 'intrus');
         const intruder = await logInAs(test.app, 'intrus');
         for (const base of [url(id), url(id, other)]) {
-            for (const path of [base, `${base}/pdf`, `${base}/modifier`]) await intruder.get(path).expect(404);
-            for (const action of ['', '/emettre', '/payee', '/annuler', '/remplacer', '/supprimer', '/mouvement']) {
+            for (const path of [base, `${base}/pdf`, `${base}/avoir`, `${base}/dupliquer`, `${base}/modifier`]) await intruder.get(path).expect(404);
+            for (const action of ['', '/emettre', '/payee', '/annuler', '/supprimer', '/mouvement']) {
                 await send(intruder, base + action, fields({ category: '1' })).expect(404);
             }
         }
@@ -313,30 +440,19 @@ describe('Accès aux factures', () => {
 });
 
 describe('Réglages', () => {
-    const association = {
-        name: 'Tah',
-        address: 'Ici',
-        siret: '123 456 789 00012',
-        vatMention: 'TVA non applicable',
-        iban: 'FR76 3000 6000 0112 3456 7890 189',
-        bic: 'agrifrpp',
-        bankName: '',
-        footer: '',
-        invoicePrefix: 'TAH',
-        paymentDelayDays: '30',
-        latePenaltyRate: '10 %'
-    };
+    const settings = { vatExemption: '', vatMention: 'Non assujettie', paymentDays: '45' };
 
     it('sont réservés aux admins et refusent les fautes de frappe', async () => {
         await member.get('/reglages').expect(403);
-        await send(member, '/reglages/association', association).expect(403);
-        await send(admin, '/reglages/association', { ...association, iban: 'FR76 3000 6000 0112 3456 7890 188' }).expect(422);
-        await send(admin, '/reglages/association', { ...association, siret: '12' }).expect(422);
-        await send(admin, '/reglages/association', { ...association, invoicePrefix: 'A%' }).expect(422);
-        assert.equal(getAssociation(test.db).name, 'Association Test');
-        await send(admin, '/reglages/association', association).expect(303);
-        assert.partialDeepStrictEqual(getAssociation(test.db), { name: 'Tah', bic: 'AGRIFRPP', invoicePrefix: 'TAH' });
-        assert.ok(isIban('GB82 WEST 1234 5698 7654 32'));
+        await send(member, '/reglages/factures', settings).expect(403);
+        await send(admin, '/reglages/factures', { ...settings, vatMention: '' }).expect(422);
+        await send(admin, '/reglages/factures', { ...settings, vatExemption: 'X' }).expect(422);
+        await send(admin, '/reglages/factures', { ...settings, paymentDays: 'a' }).expect(422);
+        assert.equal(getInvoiceSettings(test.db).vatExemption, 'S293B');
+        await send(admin, '/reglages/factures', settings).expect(303);
+        assert.deepEqual(getInvoiceSettings(test.db), settings);
+        await issued();
+        assert.equal(qonto.invoices[0]!.items[0].vat_exemption_reason, undefined);
     });
 
     it("ne suppriment pas une catégorie utilisée", async () => {
@@ -353,6 +469,6 @@ describe('Quantités', () => {
     it('se relisent telles qu\'affichées', () => {
         fc.assert(fc.property(fc.integer({ min: 0, max: 999_999_999 }), (value) => parseQuantity(formatQuantity(value)) === value));
         for (const input of ['', '-1', '1,2345', 'a', '1e3']) assert.equal(parseQuantity(input), null, input);
-        assert.equal(lineCents({ description: '', quantity: 1005, unitCents: 1000 }), 1005);
+        assert.equal(lineCents({ title: '', details: null, quantity: 1005, unitCents: 1000 }), 1005);
     });
 });

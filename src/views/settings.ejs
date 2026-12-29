@@ -1,20 +1,15 @@
 <h1>Réglages</h1>
 <p><a href="/admins">Gérer les admins</a></p>
 
-<h2>Association et factures</h2>
-<form class="panel" method="post" action="/reglages/association">
+<h2>Factures</h2>
+<form class="panel" method="post" action="/reglages/factures">
+    <p class="muted">Qonto fabrique les factures. Le nom, l'adresse, les pénalités de retard et la numérotation se règlent dans Qonto.</p>
     <div class="fields">
-        <label class="field">Nom <input name="name" value="<%= association.name %>"></label>
-        <label class="field">SIRET <input name="siret" value="<%= association.siret %>" inputmode="numeric"></label>
-        <label class="field wide">Adresse <textarea name="address" rows="3"><%= association.address %></textarea></label>
-        <label class="field">IBAN <input name="iban" value="<%= association.iban %>" autocomplete="off"></label>
-        <label class="field">BIC <input name="bic" value="<%= association.bic %>" autocomplete="off"></label>
-        <label class="field">Banque <input name="bankName" value="<%= association.bankName %>"></label>
-        <label class="field">Mention de TVA <input name="vatMention" value="<%= association.vatMention %>"></label>
-        <label class="field">Début des numéros <input name="invoicePrefix" value="<%= association.invoicePrefix %>" maxlength="20" required></label>
-        <label class="field">Délai de paiement, en jours <input name="paymentDelayDays" value="<%= association.paymentDelayDays %>" inputmode="numeric" required></label>
-        <label class="field">Taux des pénalités de retard <input name="latePenaltyRate" value="<%= association.latePenaltyRate %>"></label>
-        <label class="field wide">Bas de page <textarea name="footer" rows="2"><%= association.footer %></textarea></label>
+        <label class="field">Absence de TVA
+            <select name="vatExemption"><% for (const [code, text] of Object.entries(vatExemptions)) { %><option value="<%= code %>" <%= code === invoiceSettings.vatExemption ? 'selected' : '' %>><%= text %></option><% } %></select>
+        </label>
+        <label class="field">Mention à ajouter en pied de page <input name="vatMention" value="<%= invoiceSettings.vatMention %>" maxlength="500"></label>
+        <label class="field">Délai de paiement, en jours <input name="paymentDays" value="<%= invoiceSettings.paymentDays %>" inputmode="numeric" required></label>
     </div>
     <button class="button primary">Enregistrer</button>
 </form>

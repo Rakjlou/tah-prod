@@ -1,35 +1,45 @@
 /**
- * Une facture naît brouillon : modifiable, supprimable, sans numéro. L'émettre
- * lui donne sa date et son numéro, et plus rien ne change ensuite sauf son état.
- * Pour corriger une facture émise et pas encore payée, on en émet une autre qui
- * l'annule et la remplace.
+ * Factures côté Tah Prod : le brouillon, le groupe et le mouvement qui attend le
+ * paiement. Qonto fait le reste, voir qonto-invoices.ts : numéro, PDF, avoir.
+ * Une fois la facture émise, plus rien ne change sauf son état.
  */
 import { randomUUID } from 'node:crypto';
-import { today, toDay } from '../dates.ts';
+import { toDay, today } from '../dates.ts';
 import type { Database } from '../db/database.ts';
 import { centsFromEuros, eurosFromCents, type Cents } from '../money.ts';
+import type { DocumentStore } from '../movements/documents.ts';
 import { createMovement, findMovement, listCategories, removeMovement } from '../movements/movements.ts';
-import { getAssociation } from '../settings/settings.ts';
 import { UserError } from '../user-error.ts';
 
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'cancelled';
 
 export interface InvoiceLine {
-    description: string;
+    title: string;
+    details: string | null;
     /** En millièmes : 1500 pour 1,5. */
     quantity: number;
     unitCents: Cents;
 }
 
+export interface Client {
+    /** Null pour une structure. */
+    firstName: string | null;
+    /** Nom de la structure, ou nom de famille. */
+    name: string;
+    siret: string | null;
+    email: string | null;
+    street: string;
+    zip: string;
+    city: string;
+    /** Code à deux lettres. */
+    country: string;
+}
+
 export interface InvoiceInput {
+    client: Client;
     serviceDay: string | null;
-    clientName: string;
-    clientAddress: string;
-    clientSiret: string | null;
+    paymentDays: number;
     notes: string | null;
-    paymentDelay: string | null;
-    latePenalty: string | null;
-    recoveryFee: string | null;
     lines: InvoiceLine[];
 }
 
@@ -40,17 +50,31 @@ export interface InvoiceSummary {
     number: string | null;
     status: InvoiceStatus;
     issueDay: string | null;
+    /** Nom complet. */
     clientName: string;
     cents: Cents;
+    /**
+     * Identifiant chez Qonto. Un brouillon n'en a un que si son émission a été
+     * interrompue : il ne change plus tant qu'elle n'a pas été reprise.
+     */
+    qontoId: string | null;
 }
 
-export interface Invoice extends InvoiceSummary, Omit<InvoiceInput, 'clientName' | 'lines'> {
+export interface Invoice extends InvoiceSummary, Omit<InvoiceInput, 'client' | 'lines'> {
+    /** Null pour une facture de la version 1, qui n'a qu'un nom et une adresse. */
+    client: Client | null;
+    clientAddress: string;
+    clientSiret: string | null;
     lines: (InvoiceLine & { cents: Cents })[];
     movementId: number | null;
-    /** Facture que celle-ci annule et remplace. */
-    replaces: { id: number; number: string } | null;
-    /** Nom du PDF gardé dans le dossier des documents, une fois la facture émise. */
+    creditNoteId: string | null;
+    /** Fichiers gardés dans le dossier des documents. */
     pdfName: string | null;
+    creditNotePdfName: string | null;
+    /** Conditions écrites sur les factures de la version 1. */
+    paymentDelay: string | null;
+    latePenalty: string | null;
+    recoveryFee: string | null;
 }
 
 export interface InvoiceKey {
@@ -67,15 +91,24 @@ interface InvoiceRow {
     client_name: string;
     client_address: string;
     client_siret: string | null;
+    client_first_name: string | null;
+    client_email: string | null;
+    client_street: string | null;
+    client_zip: string | null;
+    client_city: string | null;
+    client_country: string | null;
     total_amount: number;
     status: InvoiceStatus;
     notes: string | null;
     transaction_id: number | null;
+    payment_days: number | null;
     payment_delay_text: string | null;
     late_penalty_text: string | null;
     recovery_fee_text: string | null;
-    replaces_id: number | null;
     pdf_name: string | null;
+    qonto_id: string | null;
+    credit_note_id: string | null;
+    credit_note_pdf_name: string | null;
 }
 
 /** La colonne du numéro est obligatoire et unique : un brouillon y met un texte provisoire. */
@@ -89,7 +122,23 @@ function toSummary(row: InvoiceRow): InvoiceSummary {
         status: row.status,
         issueDay: row.status === 'draft' ? null : toDay(row.issue_date),
         clientName: row.client_name,
-        cents: centsFromEuros(row.total_amount)
+        cents: centsFromEuros(row.total_amount),
+        qontoId: row.qonto_id
+    };
+}
+
+function toClient(row: InvoiceRow): Client | null {
+    if (row.client_street === null) return null;
+    const firstName = row.client_first_name;
+    return {
+        firstName,
+        name: firstName ? row.client_name.slice(firstName.length + 1) : row.client_name,
+        siret: row.client_siret,
+        email: row.client_email,
+        street: row.client_street,
+        zip: row.client_zip!,
+        city: row.client_city!,
+        country: row.client_country!
     };
 }
 
@@ -113,13 +162,11 @@ export function listAllInvoices(db: Database): (InvoiceSummary & { bandName: str
 export function getInvoice(db: Database, { bandId, id }: InvoiceKey): Invoice {
     const row = db.get<InvoiceRow>('SELECT * FROM invoices WHERE band_id = ? AND id = ?', bandId, id);
     if (!row) throw new UserError(404, "Cette facture n'existe pas.");
-    const replaced = db.get<{ id: number; number: string }>(
-        'SELECT id, invoice_number AS number FROM invoices WHERE id = ?',
-        row.replaces_id
-    );
     return {
         ...toSummary(row),
+        client: toClient(row),
         serviceDay: toDay(row.service_date),
+        paymentDays: row.payment_days ?? 0,
         clientAddress: row.client_address,
         clientSiret: row.client_siret,
         notes: row.notes,
@@ -127,31 +174,32 @@ export function getInvoice(db: Database, { bandId, id }: InvoiceKey): Invoice {
         latePenalty: row.late_penalty_text,
         recoveryFee: row.recovery_fee_text,
         lines: db
-            .all<{ description: string; quantity: number; unit_price: number; total: number }>(
+            .all<{ description: string; details: string | null; quantity: number; unit_price: number; total: number }>(
                 'SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id',
                 id
             )
             .map((line) => ({
-                description: line.description,
+                title: line.description,
+                details: line.details,
                 quantity: Math.round(line.quantity * 1000),
                 unitCents: centsFromEuros(line.unit_price),
                 cents: centsFromEuros(line.total)
             })),
         movementId: row.transaction_id,
-        replaces: replaced ?? null,
-        pdfName: row.pdf_name
+        creditNoteId: row.credit_note_id,
+        pdfName: row.pdf_name,
+        creditNotePdfName: row.credit_note_pdf_name
     };
 }
 
-export function createDraft(db: Database, bandId: number, input: InvoiceInput, replacesId: number | null = null): number {
+export function createDraft(db: Database, bandId: number, input: InvoiceInput): number {
     return db.transaction(() => {
         const { id } = db.run(
-            `INSERT INTO invoices (band_id, invoice_number, issue_date, client_name, client_address, total_amount, replaces_id)
-             VALUES (?, ?, ?, '', '', 0, ?)`,
+            `INSERT INTO invoices (band_id, invoice_number, issue_date, client_name, client_address, total_amount)
+             VALUES (?, ?, ?, '', '', 0)`,
             bandId,
             DRAFT_PREFIX + randomUUID(),
-            today(),
-            replacesId
+            today()
         );
         write(db, id, input);
         return id;
@@ -160,78 +208,94 @@ export function createDraft(db: Database, bandId: number, input: InvoiceInput, r
 
 export function updateDraft(db: Database, key: InvoiceKey, input: InvoiceInput): void {
     db.transaction(() => {
-        requireDraft(getInvoice(db, key));
+        requireEditable(getInvoice(db, key));
         write(db, key.id, input);
     });
 }
 
 export function deleteDraft(db: Database, key: InvoiceKey): void {
     db.transaction(() => {
-        const invoice = getInvoice(db, key);
-        requireDraft(invoice);
-        // La version 1 numérotait dès le brouillon : supprimer laisserait un trou dans la suite
-        if (invoice.number) throw new UserError(409, 'Ce brouillon a déjà un numéro : il peut être annulé, pas supprimé.');
+        requireEditable(getInvoice(db, key));
         db.run('DELETE FROM invoices WHERE id = ?', key.id);
     });
 }
 
-/**
- * Donne à la facture sa date, celle du jour, et son numéro. Si une catégorie est
- * choisie, crée aussi le mouvement en attente du paiement.
- */
-export function issueInvoice(db: Database, key: InvoiceKey, categoryId: number | null, author: string): string {
-    return db.transaction(() => {
-        const invoice = getInvoice(db, key);
-        requireDraft(invoice);
-        if (invoice.cents === 0) throw new UserError(409, 'Le total de la facture est à zéro.');
-        const association = getAssociation(db);
-        if (!association.name || !association.address) {
-            throw new UserError(409, "Un admin doit d'abord renseigner le nom et l'adresse de l'association dans les réglages.");
-        }
+/** Vérifie tout ce qui peut l'être avant de parler à Qonto. */
+export function requireIssuable(db: Database, invoice: Invoice, categoryId: number | null): Client {
+    if (invoice.status !== 'draft') throw new UserError(409, 'Cette facture est déjà émise.');
+    requireNoOldNumber(invoice);
+    if (!invoice.client) throw new UserError(409, "Complète d'abord le client de cette facture.");
+    if (invoice.cents === 0) throw new UserError(409, 'Le total de la facture est à zéro.');
+    if (categoryId !== null) requireIncomeCategory(db, categoryId);
+    return invoice.client;
+}
 
-        const number = invoice.number ?? nextNumber(db, association.invoicePrefix);
+/** Retient le brouillon créé chez Qonto, avant de le lui faire émettre. */
+export function setQontoId(db: Database, id: number, qontoId: string | null): void {
+    db.run('UPDATE invoices SET qonto_id = ? WHERE id = ?', qontoId, id);
+}
+
+/**
+ * Enregistre ce que Qonto a émis. Si une catégorie est choisie, crée aussi le
+ * mouvement en attente du paiement.
+ */
+export function recordIssue(
+    db: Database,
+    key: InvoiceKey,
+    issued: { number: string; day: string },
+    categoryId: number | null,
+    author: string
+): string {
+    return db.transaction(() => {
+        // La numérotation de Qonto peut repasser par un numéro de la version 1. La facture
+        // est déjà émise : mieux vaut un numéro annoté que de ne pas pouvoir l'enregistrer
+        const taken = db.get('SELECT 1 FROM invoices WHERE invoice_number = ? AND id <> ?', issued.number, key.id);
+        const number = taken ? `${issued.number} (Qonto ${key.id})` : issued.number;
         db.run(
             `UPDATE invoices SET status = 'sent', invoice_number = ?, issue_date = ?, updated_at = CURRENT_TIMESTAMP
              WHERE id = ?`,
             number,
-            today(),
+            issued.day,
             key.id
         );
-        if (invoice.replaces) {
-            const replaced = getInvoice(db, { bandId: key.bandId, id: invoice.replaces.id });
-            requireReplaceable(db, replaced);
-            cancel(db, replaced);
-        }
-        if (categoryId !== null) addMovement(db, { ...invoice, number }, categoryId, author);
+        if (categoryId !== null) addMovement(db, getInvoice(db, key), categoryId, author);
         return number;
     });
 }
 
-/** Brouillon qui annulera et remplacera une facture émise, avec le même contenu. */
-export function draftReplacement(db: Database, key: InvoiceKey): number {
-    const invoice = getInvoice(db, key);
-    requireReplaceable(db, invoice);
-    return createDraft(db, key.bandId, invoice, key.id);
-}
-
-export function cancelInvoice(db: Database, key: InvoiceKey): void {
+/** Annule la facture et retire son mouvement en attente. Elle reste consultable. */
+export function recordCancellation(db: Database, key: InvoiceKey, creditNoteId: string | null): void {
     db.transaction(() => {
         const invoice = getInvoice(db, key);
-        if (invoice.status === 'draft' && invoice.number) return setStatus(db, key.id, 'cancelled');
-        requireReplaceable(db, invoice);
-        cancel(db, invoice);
+        requireCancellable(db, invoice);
+        db.run('UPDATE invoices SET credit_note_id = ? WHERE id = ?', creditNoteId, key.id);
+        setStatus(db, key.id, 'cancelled');
+        if (invoice.movementId) removeMovement(db, invoice.movementId);
     });
+}
+
+export function requireCancellable(db: Database, invoice: Invoice): void {
+    // La version 1 numérotait dès le brouillon : l'annuler évite un trou dans la suite
+    if (invoice.status === 'draft' && invoice.number) return;
+    if (invoice.status !== 'sent') throw new UserError(409, 'Seule une facture émise et pas encore payée peut être annulée.');
+    if (!invoice.movementId) return;
+    const movement = findMovement(db, invoice.movementId);
+    if (movement.validated || movement.linked) {
+        throw new UserError(409, 'Cette facture a reçu un paiement : elle ne peut plus être annulée.');
+    }
+    if (movement.documentCount > 0) {
+        throw new UserError(409, "Le mouvement de cette facture a des justificatifs : retire-les avant de l'annuler.");
+    }
 }
 
 /** Mouvement en attente pour une facture émise sans lui. */
 export function createInvoiceMovement(db: Database, key: InvoiceKey, categoryId: number, author: string): number {
     return db.transaction(() => {
         const invoice = getInvoice(db, key);
-        if (!invoice.number || (invoice.status !== 'sent' && invoice.status !== 'paid')) {
-            throw new UserError(409, "Cette facture n'est pas émise.");
-        }
+        if (invoice.status !== 'sent' && invoice.status !== 'paid') throw new UserError(409, "Cette facture n'est pas émise.");
         if (invoice.movementId) throw new UserError(409, 'Cette facture a déjà un mouvement.');
-        return addMovement(db, { ...invoice, number: invoice.number }, categoryId, author);
+        requireIncomeCategory(db, categoryId);
+        return addMovement(db, invoice, categoryId, author);
     });
 }
 
@@ -251,34 +315,69 @@ export function setPaid(db: Database, key: InvoiceKey, paid: boolean): void {
     });
 }
 
-export function setPdfName(db: Database, id: number, name: string): boolean {
-    return db.run('UPDATE invoices SET pdf_name = ? WHERE id = ? AND pdf_name IS NULL', name, id).changes > 0;
+/** Garde un fichier de la facture. S'il y en a déjà un, c'est lui qui reste. Renvoie le nom gardé. */
+export function setFile(
+    db: Database,
+    documents: DocumentStore,
+    key: InvoiceKey,
+    which: 'pdfName' | 'creditNotePdfName',
+    content: Buffer
+): string {
+    const column = which === 'pdfName' ? 'pdf_name' : 'credit_note_pdf_name';
+    const name = documents.store(content);
+    const { changes } = db.run(`UPDATE invoices SET ${column} = ? WHERE id = ? AND ${column} IS NULL`, name, key.id);
+    if (changes === 0) documents.discard([name]);
+    return getInvoice(db, key)[which]!;
 }
 
-function write(db: Database, id: number, input: InvoiceInput): void {
-    const total = input.lines.reduce((sum, line) => sum + lineCents(line), 0);
+/** Factures dont Qonto ignore le paiement, ou dont un PDF manque encore. */
+export function listUnfinished(db: Database): (InvoiceKey & { paid: boolean; qontoPaid: boolean })[] {
+    return db
+        .all<{ id: number; bandId: number; status: InvoiceStatus; qonto_paid: number }>(
+            `SELECT id, band_id AS bandId, status, qonto_paid FROM invoices
+             WHERE qonto_id IS NOT NULL AND status <> 'draft'
+               AND (pdf_name IS NULL OR (credit_note_id IS NOT NULL AND credit_note_pdf_name IS NULL)
+                    OR (status IN ('sent', 'paid') AND qonto_paid <> (status = 'paid')))
+             ORDER BY id`
+        )
+        .map(({ id, bandId, status, qonto_paid }) => ({ id, bandId, paid: status === 'paid', qontoPaid: qonto_paid === 1 }));
+}
+
+export function setQontoPaid(db: Database, id: number, paid: boolean): void {
+    db.run('UPDATE invoices SET qonto_paid = ? WHERE id = ?', paid ? 1 : 0, id);
+}
+
+function write(db: Database, id: number, { client, serviceDay, paymentDays, notes, lines }: InvoiceInput): void {
+    const total = lines.reduce((sum, line) => sum + lineCents(line), 0);
     db.run(
         `UPDATE invoices
-         SET service_date = ?, client_name = ?, client_address = ?, client_siret = ?, notes = ?, payment_delay_text = ?,
-             late_penalty_text = ?, recovery_fee_text = ?, total_amount = ?, updated_at = CURRENT_TIMESTAMP
+         SET client_first_name = ?, client_name = ?, client_siret = ?, client_email = ?, client_street = ?, client_zip = ?,
+             client_city = ?, client_country = ?, client_address = ?, service_date = ?, payment_days = ?, notes = ?,
+             total_amount = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        input.serviceDay,
-        input.clientName,
-        input.clientAddress,
-        input.clientSiret,
-        input.notes,
-        input.paymentDelay,
-        input.latePenalty,
-        input.recoveryFee,
+        client.firstName,
+        client.firstName ? `${client.firstName} ${client.name}` : client.name,
+        client.siret,
+        client.email,
+        client.street,
+        client.zip,
+        client.city,
+        client.country,
+        `${client.street}\n${client.zip} ${client.city}`,
+        serviceDay,
+        paymentDays,
+        notes,
         eurosFromCents(total),
         id
     );
     db.run('DELETE FROM invoice_items WHERE invoice_id = ?', id);
-    for (const [index, line] of input.lines.entries()) {
+    for (const [index, line] of lines.entries()) {
         db.run(
-            'INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
+            `INSERT INTO invoice_items (invoice_id, description, details, quantity, unit_price, total, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
             id,
-            line.description,
+            line.title,
+            line.details,
             line.quantity / 1000,
             eurosFromCents(line.unitCents),
             eurosFromCents(lineCents(line)),
@@ -287,25 +386,7 @@ function write(db: Database, id: number, input: InvoiceInput): void {
     }
 }
 
-/** Suite continue par année : FAC-2026-001, FAC-2026-002... */
-function nextNumber(db: Database, prefix: string): string {
-    const start = `${prefix}-${today().slice(0, 4)}-`;
-    const last = db.get<{ last: number | null }>(
-        `SELECT MAX(CAST(SUBSTR(invoice_number, LENGTH(?1) + 1) AS INTEGER)) AS last FROM invoices
-         WHERE SUBSTR(invoice_number, 1, LENGTH(?1)) = ?1`,
-        start
-    )!.last;
-    return start + String((last ?? 0) + 1).padStart(3, '0');
-}
-
-function addMovement(
-    db: Database,
-    invoice: Invoice & { number: string },
-    categoryId: number,
-    author: string
-): number {
-    const category = listCategories(db).find(({ id }) => id === categoryId);
-    if (!category || category.type === 'expense') throw new UserError(422, 'Choisis une catégorie de recette.');
+function addMovement(db: Database, invoice: Invoice, categoryId: number, author: string): number {
     const movementId = createMovement(
         db,
         invoice.bandId,
@@ -323,28 +404,22 @@ function addMovement(
     return movementId;
 }
 
-/** Annule et retire le mouvement en attente. La facture reste consultable, avec son numéro. */
-function cancel(db: Database, invoice: Invoice): void {
-    setStatus(db, invoice.id, 'cancelled');
-    if (invoice.movementId) removeMovement(db, invoice.movementId);
+function requireIncomeCategory(db: Database, categoryId: number): void {
+    const category = listCategories(db).find(({ id }) => id === categoryId);
+    if (!category || category.type === 'expense') throw new UserError(422, 'Choisis une catégorie de recette.');
 }
 
 function setStatus(db: Database, id: number, status: InvoiceStatus): void {
     db.run('UPDATE invoices SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', status, id);
 }
 
-function requireDraft(invoice: Invoice): void {
+export function requireEditable(invoice: Invoice): void {
     if (invoice.status !== 'draft') throw new UserError(409, 'Cette facture est émise : son contenu ne peut plus changer.');
+    requireNoOldNumber(invoice);
+    if (invoice.qontoId) throw new UserError(409, "L'émission de cette facture a été interrompue : relance-la d'abord.");
 }
 
-function requireReplaceable(db: Database, invoice: Invoice): void {
-    if (invoice.status !== 'sent') throw new UserError(409, 'Seule une facture émise et pas encore payée peut être annulée.');
-    if (!invoice.movementId) return;
-    const movement = findMovement(db, invoice.movementId);
-    if (movement.validated || movement.linked) {
-        throw new UserError(409, 'Cette facture a reçu un paiement : elle ne peut plus être annulée.');
-    }
-    if (movement.documentCount > 0) {
-        throw new UserError(409, 'Le mouvement de cette facture a des justificatifs : retire-les avant de l\'annuler.');
-    }
+/** La version 1 numérotait dès le brouillon. Ce numéro n'est pas dans la suite de Qonto. */
+function requireNoOldNumber(invoice: Invoice): void {
+    if (invoice.number) throw new UserError(409, 'Ce brouillon a un ancien numéro : duplique-le, puis annule-le.');
 }

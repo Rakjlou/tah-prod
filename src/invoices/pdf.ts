@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { formatDay } from '../dates.ts';
 import { formatEuros } from '../money.ts';
-import type { Association } from '../settings/settings.ts';
+import type { Association } from './archive.ts';
 import { formatQuantity } from './form.ts';
 import type { Invoice } from './invoices.ts';
 
@@ -11,9 +11,9 @@ const WIDTH = RIGHT - LEFT;
 const BOTTOM = 780;
 const COLUMNS = { description: 280, quantity: 50, unit: 80, total: 85 };
 
-/** Fabrique le PDF d'une facture. Un brouillon est marqué comme tel. */
+/** Fabrique le PDF d'une facture de la version 1. */
 export function renderInvoice(invoice: Invoice, association: Association, bandName: string): Promise<Buffer> {
-    const title = invoice.number ? `Facture ${invoice.number}` : 'Brouillon de facture';
+    const title = `Facture ${invoice.number}`;
     const doc = new PDFDocument({ size: 'A4', margin: LEFT, info: { Title: title, Author: association.name } });
     const chunks: Buffer[] = [];
     const done = new Promise<Buffer>((resolve, reject) => {
@@ -41,10 +41,6 @@ export function renderInvoice(invoice: Invoice, association: Association, bandNa
     write(bandName);
     if (invoice.issueDay) write(`Date d'émission : ${formatDay(invoice.issueDay)}`);
     if (invoice.serviceDay) write(`Date de la prestation : ${formatDay(invoice.serviceDay)}`);
-    if (invoice.replaces) {
-        bold();
-        write(`Annule et remplace la facture ${invoice.replaces.number}`);
-    }
     doc.y += 18;
 
     const top = doc.y;
@@ -82,7 +78,7 @@ export function renderInvoice(invoice: Invoice, association: Association, bandNa
     row(['Description', 'Quantité', 'Prix unitaire', 'Total']);
     regular().fontSize(10);
     for (const line of invoice.lines) {
-        row([line.description, formatQuantity(line.quantity), formatEuros(line.unitCents), formatEuros(line.cents)]);
+        row([line.title, formatQuantity(line.quantity), formatEuros(line.unitCents), formatEuros(line.cents)]);
     }
     reserve(50);
     bold().fontSize(13);
@@ -108,7 +104,7 @@ export function renderInvoice(invoice: Invoice, association: Association, bandNa
         association.bankName && `Banque : ${association.bankName}`,
         association.iban && `IBAN : ${association.iban}`,
         association.bic && `BIC : ${association.bic}`,
-        association.iban && invoice.number && `Merci d'indiquer ${invoice.number} dans le libellé du virement.`
+        association.iban && `Merci d'indiquer ${invoice.number} dans le libellé du virement.`
     ]);
     section('', [association.footer]);
 

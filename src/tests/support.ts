@@ -9,6 +9,7 @@ import { ROLE } from '../auth/accounts.ts';
 import { hashPassword } from '../auth/passwords.ts';
 import { Database } from '../db/database.ts';
 import { migrate } from '../db/migrations.ts';
+import type { QontoInvoices } from '../invoices/qonto-invoices.ts';
 
 export const PASSWORD = 'un-mot-de-passe';
 const PASSWORD_HASH = await hashPassword(PASSWORD);
@@ -21,6 +22,7 @@ export function createTestDatabase(): Database {
 
 export interface TestApp {
     app: Express;
+    qontoInvoices: QontoInvoices;
     db: Database;
     sessionDb: Database;
     documentsDir: string;
@@ -31,9 +33,10 @@ export function createTestApp(options: Partial<AppOptions> = {}): TestApp {
     const db = createTestDatabase();
     const sessionDb = new Database(':memory:');
     const documentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tahprod-'));
-    const app = createApp({ db, sessionDb, documentsDir, sessionSecret: 'secret-de-test', sessionMaxAge: 60_000, ...options });
+    const { app, qontoInvoices } = createApp({ db, sessionDb, documentsDir, sessionSecret: 'secret-de-test', sessionMaxAge: 60_000, ...options });
     return {
         app,
+        qontoInvoices,
         db,
         sessionDb,
         documentsDir,

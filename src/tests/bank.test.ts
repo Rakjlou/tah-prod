@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { listTransfers } from '../bank/transfers.ts';
 import { listMovements } from '../movements/movements.ts';
 import { getSetting } from '../settings/settings.ts';
+import { FakeQonto } from './fake-qonto.ts';
 import {
     addAdmin,
     addBand,
@@ -18,68 +17,6 @@ import {
 } from './support.ts';
 
 type Agent = Awaited<ReturnType<typeof logInAs>>;
-
-/** Fausse banque qui applique les limites de la vraie : 100 lignes par page, un compte à la fois. */
-class FakeQonto {
-    accounts: Record<string, Record<string, unknown>[]> = { principal: [], epargne: [] };
-    requests: URL[] = [];
-    failOnPage = 0;
-    failure = 500;
-    readonly #server = http.createServer((req, res) => {
-        const url = new URL(req.url!, 'http://localhost');
-        this.requests.push(url);
-        const reply = (status: number, body: unknown) => {
-            res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-        };
-        if (req.headers.authorization !== 'asso:cle') return reply(401, { message: 'Invalid credentials' });
-        if (url.pathname === '/v2/organization') {
-            return reply(200, { organization: { bank_accounts: Object.keys(this.accounts).map((id) => ({ id })) } });
-        }
-        const page = Number(url.searchParams.get('page') ?? 1);
-        if (page === this.failOnPage) return reply(this.failure, {});
-        const since = url.searchParams.get('updated_at_from') ?? '';
-        const statuses = url.searchParams.getAll('status[]');
-        const matching = this.accounts[url.searchParams.get('bank_account_id')!]!.filter(
-            (each) => statuses.includes(String(each.status)) && String(each.updated_at) >= since
-        );
-        const size = Math.min(100, Number(url.searchParams.get('per_page') ?? 100));
-        reply(200, {
-            transactions: matching.slice((page - 1) * size, page * size),
-            meta: { next_page: matching.length > page * size ? page + 1 : null }
-        });
-    });
-
-    async start(): Promise<string> {
-        await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-        return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
-    }
-
-    stop(): void {
-        this.#server.closeAllConnections();
-        this.#server.close();
-    }
-
-    add(account: string, id: string, changes: Record<string, unknown> = {}): Record<string, unknown> {
-        const transaction = {
-            id,
-            transaction_id: `asso-${id}`,
-            amount: 10,
-            currency: 'EUR',
-            side: 'credit',
-            status: 'completed',
-            label: `Virement ${id}`,
-            settled_at: '2026-12-01T10:00:00.000Z',
-            emitted_at: '2026-12-01T09:00:00.000Z',
-            updated_at: '2026-12-01T10:00:00.000Z',
-            reference: null,
-            note: null,
-            operation_type: 'income',
-            ...changes
-        };
-        this.accounts[account]!.push(transaction);
-        return transaction;
-    }
-}
 
 let bank: FakeQonto;
 let test: TestApp;

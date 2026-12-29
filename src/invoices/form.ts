@@ -1,58 +1,129 @@
 import type { Request } from 'express';
 import { isDay } from '../dates.ts';
 import { eurosFromCents, parseEuros } from '../money.ts';
-import { isSiret, type Association } from '../settings/settings.ts';
+import { isSiret, type InvoiceSettings } from '../settings/settings.ts';
 import { field, fieldList } from '../web/forms.ts';
-import type { Invoice, InvoiceInput, InvoiceLine } from './invoices.ts';
+import type { Client, Invoice, InvoiceInput, InvoiceLine } from './invoices.ts';
 
-const TEXTS = ['serviceDay', 'clientName', 'clientAddress', 'clientSiret', 'notes', 'paymentDelay', 'latePenalty', 'recoveryFee'] as const;
+/** Longueurs maximales, celles de l'API de Qonto. */
+const TEXTS = {
+    kind: 20,
+    firstName: 60,
+    name: 250,
+    siret: 20,
+    email: 250,
+    street: 250,
+    zip: 20,
+    city: 50,
+    country: 2,
+    serviceDay: 10,
+    paymentDays: 2,
+    notes: 1000
+};
+type TextName = keyof typeof TEXTS;
+const TEXT_NAMES = Object.keys(TEXTS) as TextName[];
+const MAX_TITLE = 40;
+const MAX_DETAILS = 1800;
+
+export const COUNTRIES = {
+    FR: 'France',
+    BE: 'Belgique',
+    CH: 'Suisse',
+    LU: 'Luxembourg',
+    DE: 'Allemagne',
+    ES: 'Espagne',
+    IT: 'Italie',
+    NL: 'Pays-Bas',
+    GB: 'Royaume-Uni'
+};
 
 export interface LineForm {
-    description: string;
+    title: string;
+    details: string;
     quantity: string;
     unitPrice: string;
 }
 
 /** Valeurs du formulaire, telles que saisies. */
-export type InvoiceForm = Record<(typeof TEXTS)[number], string> & { lines: LineForm[] };
+export type InvoiceForm = Record<TextName, string> & { lines: LineForm[] };
 
-export const EMPTY_LINE: LineForm = { description: '', quantity: '1', unitPrice: '' };
+export const EMPTY_LINE: LineForm = { title: '', details: '', quantity: '1', unitPrice: '' };
 export const MAX_LINES = 50;
 
-export function emptyForm({ paymentDelayDays, latePenaltyRate }: Association): InvoiceForm {
+export function emptyForm({ paymentDays }: InvoiceSettings): InvoiceForm {
     return {
+        kind: 'structure',
+        firstName: '',
+        name: '',
+        siret: '',
+        email: '',
+        street: '',
+        zip: '',
+        city: '',
+        country: 'FR',
         serviceDay: '',
-        clientName: '',
-        clientAddress: '',
-        clientSiret: '',
+        paymentDays,
         notes: '',
-        paymentDelay: `Paiement à ${paymentDelayDays} jours. Escompte pour paiement anticipé : néant.`,
-        latePenalty: `Pénalités de retard : ${latePenaltyRate}, exigibles sans rappel.`,
-        recoveryFee: 'Indemnité forfaitaire pour frais de recouvrement due par un client professionnel : 40 €.',
         lines: [EMPTY_LINE]
     };
 }
 
 export function formFrom(invoice: Invoice): InvoiceForm {
-    const texts = Object.fromEntries(TEXTS.map((name) => [name, invoice[name] ?? ''])) as Record<(typeof TEXTS)[number], string>;
+    const client = invoice.client ?? guessClient(invoice);
     return {
-        ...texts,
-        lines: invoice.lines.map((line) => ({
-            description: line.description,
-            quantity: formatQuantity(line.quantity),
-            unitPrice: eurosFromCents(line.unitCents).toFixed(2).replace('.', ',')
-        }))
+        ...client,
+        kind: client.firstName ? 'personne' : 'structure',
+        firstName: client.firstName ?? '',
+        siret: client.siret ?? '',
+        email: client.email ?? '',
+        serviceDay: invoice.serviceDay ?? '',
+        paymentDays: String(invoice.paymentDays),
+        notes: invoice.notes ?? '',
+        lines: invoice.lines.map((line) => {
+            const isLong = line.title.length > MAX_TITLE;
+            return {
+                title: line.title.slice(0, MAX_TITLE),
+                details: line.details ?? (isLong ? line.title : ''),
+                quantity: formatQuantity(line.quantity),
+                unitPrice: eurosFromCents(line.unitCents).toFixed(2).replace('.', ',')
+            };
+        })
+    };
+}
+
+/** Copie d'une facture, à dater et à vérifier avant de l'enregistrer. */
+export function duplicateForm(invoice: Invoice, { paymentDays }: InvoiceSettings): InvoiceForm {
+    return { ...formFrom(invoice), serviceDay: '', notes: '', ...(!invoice.client && { paymentDays }) };
+}
+
+/** La version 1 gardait l'adresse d'un seul tenant. */
+function guessClient({ clientName, clientAddress, clientSiret }: Invoice): Client {
+    const lines = clientAddress.split('\n').map((line) => line.trim()).filter(Boolean);
+    const town = /^(\d{5})\s+(.+)$/.exec(lines.at(-1) ?? '');
+    return {
+        firstName: null,
+        name: clientName,
+        siret: clientSiret,
+        email: null,
+        street: (town ? lines.slice(0, -1) : lines).join(', '),
+        zip: town?.[1] ?? '',
+        city: town?.[2] ?? '',
+        country: 'FR'
     };
 }
 
 export function readForm(req: Request): InvoiceForm {
-    const texts = Object.fromEntries(TEXTS.map((name) => [name, field(req, name)])) as Record<(typeof TEXTS)[number], string>;
-    const quantities = fieldList(req, 'quantity');
-    const prices = fieldList(req, 'unitPrice');
-    const lines = fieldList(req, 'description')
+    const texts = Object.fromEntries(TEXT_NAMES.map((name) => [name, field(req, name)])) as Record<TextName, string>;
+    const [details, quantities, prices] = ['details', 'quantity', 'unitPrice'].map((name) => fieldList(req, name)) as [
+        string[],
+        string[],
+        string[]
+    ];
+    const lines = fieldList(req, 'title')
         .slice(0, MAX_LINES)
-        .map((description, index) => ({
-            description,
+        .map((title, index) => ({
+            title,
+            details: (details[index] ?? '').replace(/\r\n/g, '\n'),
             quantity: quantities[index] ?? '',
             unitPrice: prices[index] ?? ''
         }));
@@ -61,32 +132,45 @@ export function readForm(req: Request): InvoiceForm {
 
 /** Renvoie le contenu à enregistrer, ou le message à afficher si la saisie est incorrecte. */
 export function parseForm(form: InvoiceForm): InvoiceInput | string {
-    if (!form.clientName || !form.clientAddress) return "Indique le nom et l'adresse du client.";
-    if (form.clientSiret && !isSiret(form.clientSiret)) return 'Un SIRET compte 14 chiffres.';
+    const isPerson = form.kind === 'personne';
+    if (form.name.length < 2 || (isPerson && !form.firstName)) return 'Indique le nom du client, et son prénom si c\'est une personne.';
+    if (!form.street || !form.zip || !form.city) return "Indique l'adresse complète du client.";
+    if (!Object.hasOwn(COUNTRIES, form.country)) return 'Choisis un pays de la liste.';
+    // Qonto refuse d'émettre la facture d'une structure sans numéro
+    if (!isPerson && !form.siret) return "Indique le SIRET de la structure. Si elle n'en a pas, facture une personne.";
+    if (!isPerson && form.country === 'FR' && !isSiret(form.siret)) return 'Un SIRET compte 14 chiffres.';
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return "L'adresse e-mail n'est pas valide.";
     if (form.serviceDay && !isDay(form.serviceDay)) return "La date de la prestation n'est pas valide.";
-    if (TEXTS.some((name) => form[name].length > 1000)) return 'Un des textes est trop long (1000 caractères au plus).';
+    if (!/^\d{1,2}$/.test(form.paymentDays)) return 'Le délai de paiement doit être un nombre de jours, 99 au plus.';
+    if (TEXT_NAMES.some((name) => form[name].length > TEXTS[name])) return 'Un des textes est trop long.';
 
     const lines: InvoiceLine[] = [];
     // Une ligne laissée vide est ignorée
-    for (const { description, quantity, unitPrice } of form.lines.filter((line) => line.description || line.unitPrice)) {
-        if (!description || description.length > 500) return 'Chaque ligne doit avoir une description, de 500 caractères au plus.';
+    for (const { title, details, quantity, unitPrice } of form.lines.filter((line) => line.title || line.details || line.unitPrice)) {
+        if (!title || title.length > MAX_TITLE) return `Chaque ligne doit avoir un titre, de ${MAX_TITLE} caractères au plus.`;
+        if (details.length > MAX_DETAILS) return `Les détails d'une ligne ne peuvent pas dépasser ${MAX_DETAILS} caractères.`;
         const parsedQuantity = parseQuantity(quantity);
         if (!parsedQuantity) return 'Chaque quantité doit être supérieure à zéro, avec trois décimales au plus.';
         const unitCents = parseEuros(unitPrice);
         if (unitCents === null) return 'Chaque prix doit être un montant positif, avec deux décimales au plus. Exemple : 1234,50.';
-        lines.push({ description, quantity: parsedQuantity, unitCents });
+        lines.push({ title, details: details || null, quantity: parsedQuantity, unitCents });
     }
     if (lines.length === 0) return 'Ajoute au moins une ligne.';
 
     return {
+        client: {
+            firstName: isPerson ? form.firstName : null,
+            name: form.name,
+            siret: isPerson ? null : form.siret.replace(/\s/g, '') || null,
+            email: form.email || null,
+            street: form.street,
+            zip: form.zip,
+            city: form.city,
+            country: form.country
+        },
         serviceDay: form.serviceDay || null,
-        clientName: form.clientName,
-        clientAddress: form.clientAddress,
-        clientSiret: form.clientSiret.replace(/\s/g, '') || null,
+        paymentDays: Number(form.paymentDays),
         notes: form.notes || null,
-        paymentDelay: form.paymentDelay || null,
-        latePenalty: form.latePenalty || null,
-        recoveryFee: form.recoveryFee || null,
         lines
     };
 }

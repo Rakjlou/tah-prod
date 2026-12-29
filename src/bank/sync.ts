@@ -1,7 +1,7 @@
 import type { Database } from '../db/database.ts';
 import { getSetting, setSetting } from '../settings/settings.ts';
-import { UserError } from '../user-error.ts';
-import { fetchTransactions, listAccounts, type QontoKey, type QontoTransaction } from './qonto.ts';
+import type { QontoClient } from '../qonto/client.ts';
+import { fetchTransactions, type QontoTransaction } from './transactions.ts';
 
 const CHECKPOINT = 'qonto_checkpoint';
 /** Relit un peu plus que nécessaire, au cas où les horloges diffèrent. */
@@ -15,32 +15,12 @@ interface Checkpoint {
 
 export class QontoSync {
     readonly #db: Database;
-    readonly #envKey: QontoKey | null;
-    readonly #url: string;
+    readonly #qonto: QontoClient;
     #running: Promise<number> | null = null;
 
-    constructor(db: Database, envKey: QontoKey | null, url: string) {
+    constructor(db: Database, qonto: QontoClient) {
         this.#db = db;
-        this.#envKey = envKey;
-        this.#url = url;
-    }
-
-    get configured(): boolean {
-        return this.#key() !== null;
-    }
-
-    /** Identifiant de la clé actuelle. La clé secrète, elle, n'est jamais montrée. */
-    get login(): string | null {
-        return this.#key()?.login ?? null;
-    }
-
-    /** N'enregistre la clé que si Qonto l'accepte. */
-    async changeKey(key: QontoKey): Promise<void> {
-        await listAccounts(key, this.#url);
-        this.#db.transaction(() => {
-            setSetting(this.#db, 'qonto_api_login', key.login);
-            setSetting(this.#db, 'qonto_api_secret', key.secret);
-        });
+        this.#qonto = qonto;
     }
 
     /** Instant de la dernière lecture complète avec la clé actuelle. */
@@ -58,35 +38,27 @@ export class QontoSync {
     }
 
     async #run(): Promise<number> {
-        const key = this.#key();
-        if (!key) throw new UserError(409, "La clé API Qonto n'est pas renseignée.");
-
+        const login = this.#qonto.login;
         const startedAt = new Date();
         const last = this.lastRun;
         const since = last && new Date(last.getTime() - OVERLAP_MS).toISOString();
-        const transactions = await fetchTransactions(key, since, this.#url);
+        const transactions = await fetchTransactions(this.#qonto, since);
 
         // Tout ou rien : si une page a échoué, on repartira du même point
         return this.#db.transaction(() => {
             const before = this.#count();
             for (const transaction of transactions) save(this.#db, transaction);
-            const checkpoint: Checkpoint = { login: key.login, at: startedAt.toISOString() };
+            const checkpoint: Checkpoint = { login: login!, at: startedAt.toISOString() };
             setSetting(this.#db, CHECKPOINT, JSON.stringify(checkpoint));
             return this.#count() - before;
         });
-    }
-
-    #key(): QontoKey | null {
-        const login = getSetting(this.#db, 'qonto_api_login') ?? this.#envKey?.login;
-        const secret = getSetting(this.#db, 'qonto_api_secret') ?? this.#envKey?.secret;
-        return login && secret ? { login, secret } : null;
     }
 
     #checkpoint(): Checkpoint | null {
         const stored = getSetting(this.#db, CHECKPOINT);
         if (!stored) return null;
         const checkpoint = JSON.parse(stored) as Checkpoint;
-        return checkpoint.login === this.#key()?.login ? checkpoint : null;
+        return checkpoint.login === this.#qonto.login ? checkpoint : null;
     }
 
     #count(): number {
