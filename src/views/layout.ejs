@@ -6,15 +6,39 @@
     <meta name="color-scheme" content="light dark">
     <title><%= title %> · Tah Prod</title>
     <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
 </head>
 <body>
     <header class="topbar">
-        <a class="brand" href="/">Tah Prod</a>
+        <div class="topbar-row">
+            <a class="brand" href="/">Tah Prod</a>
+            <% if (account && account.isAdmin && bandChoices.length > 0) { %>
+                <form class="act-for" action="/groupes/ouvrir">
+                    <select name="groupe" aria-label="Agir pour" data-submit-on-change>
+                        <% if (!bandChoices.some((band) => band.id === currentBand?.id)) { %>
+                            <option value="" selected><%= currentBand ? `${currentBand.name} (archivé)` : 'Choisir un groupe' %></option>
+                        <% } %>
+                        <% for (const band of bandChoices) { %>
+                            <option value="<%= band.id %>" <%= band.id === currentBand?.id ? 'selected' : '' %>>Pour <%= band.name %></option>
+                        <% } %>
+                    </select>
+                    <noscript><button class="button">Ouvrir</button></noscript>
+                </form>
+            <% } else if (account && account.band) { %>
+                <span><%= account.band.name %></span>
+            <% } %>
+        </div>
         <% if (account) { %>
-            <form class="session" method="post" action="/deconnexion">
-                <span class="session-name"><%= account.username %></span>
-                <button class="button quiet">Se déconnecter</button>
-            </form>
+            <nav aria-label="Sections">
+                <% const link = (name, href, text) => { %>
+                    <a href="<%= href %>" <%- section === name ? 'aria-current="page"' : '' %>><%= text %></a>
+                <% } %>
+                <% if (account.isAdmin) link('bands', '/groupes', 'Groupes') %>
+                <% if (currentBand) link('movements', `/groupes/${currentBand.id}/mouvements`, 'Mouvements') %>
+                <% if (account.isAdmin && currentBand) link('access', `/groupes/${currentBand.id}/acces`, 'Accès') %>
+                <% if (account.isAdmin) link('admins', '/admins', 'Admins') %>
+                <% link('account', '/compte', 'Compte') %>
+            </nav>
         <% } %>
     </header>
     <main>

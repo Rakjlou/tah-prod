@@ -1,11 +1,9 @@
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { createAdmin } from '../auth/accounts.ts';
-import { hashPassword } from '../auth/passwords.ts';
+import { hashPassword, MIN_PASSWORD_LENGTH } from '../auth/passwords.ts';
 import { resolveDataDir } from '../config.ts';
 import { openDatabase } from '../db/open.ts';
-
-const MIN_LENGTH = 10;
 
 // Ne réaffiche pas ce qui est tapé pendant la saisie du mot de passe
 let hidden = false;
@@ -30,10 +28,10 @@ try {
     if (!username) throw new Error("L'identifiant est vide");
 
     hidden = true;
-    const password = await ask(`Mot de passe (${MIN_LENGTH} caractères au moins) : `);
+    const password = await ask(`Mot de passe (${MIN_PASSWORD_LENGTH} caractères au moins) : `);
     hidden = false;
     process.stdout.write('\n');
-    if (password.length < MIN_LENGTH) throw new Error('Mot de passe trop court');
+    if (password.length < MIN_PASSWORD_LENGTH) throw new Error('Mot de passe trop court');
 
     const db = openDatabase(resolveDataDir(process.env));
     createAdmin(db, username, await hashPassword(password));

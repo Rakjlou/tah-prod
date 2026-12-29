@@ -20,14 +20,15 @@ describe('Connexion', () => {
         addCredential(test.db, band.id, 'batteur');
 
         for (const [username, heading] of [
-            ['admin', 'Tah Prod'],
+            ['admin', 'Groupes'],
             ['orage@example.org', 'Orage'],
             ['batteur', 'Orage']
         ] as const) {
             const agent = await logInAs(test.app, username);
-            const page = await agent.get('/').expect(200);
+            const page = await agent.get('/').redirects(1).expect(200);
             assert.match(page.text, new RegExp(`<h1>${heading}</h1>`));
-            assert.match(page.text, new RegExp(username));
+            const account = await agent.get('/compte').expect(200);
+            assert.match(account.text, new RegExp(`<strong>${username}</strong>`));
         }
     });
 
@@ -89,7 +90,7 @@ describe('Session', () => {
         addAdmin(test.db);
         const agent = await logInAs(test.app, 'admin');
         await agent.post('/deconnexion').expect(303);
-        await agent.get('/').expect(302);
+        await agent.get('/compte').expect(302);
         assert.equal(test.sessionDb.all('SELECT 1 FROM web_sessions').length, 0);
     });
 
@@ -101,15 +102,15 @@ describe('Session', () => {
 
         test.db.run('UPDATE users SET password = ? WHERE id = ?', await hashPassword('nouveau'), id);
         test.db.run('DELETE FROM users WHERE id = ?', other);
-        await first.get('/').expect(302);
-        await second.get('/').expect(302);
+        await first.get('/compte').expect(302);
+        await second.get('/compte').expect(302);
     });
 
     it('expire', async () => {
         addAdmin(test.db);
         const agent = await logInAs(test.app, 'admin');
         test.sessionDb.run('UPDATE web_sessions SET expires_at = ?', Date.now() - 1);
-        await agent.get('/').expect(302);
+        await agent.get('/compte').expect(302);
     });
 
     it('protège le cookie, et le limite à HTTPS derrière nginx', async () => {

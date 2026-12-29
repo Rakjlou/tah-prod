@@ -1,0 +1,25 @@
+<h1>Admins</h1>
+<ul class="list">
+    <% for (const admin of admins) { %>
+        <li class="row">
+            <strong><%= admin.username %></strong>
+            <% if (admin.id === account.id) { %>
+                <small>Toi</small>
+            <% } else { %>
+                <form method="post" action="/admins/<%= admin.id %>/retirer" data-confirm="Retirer les droits de <%= admin.username %> ?">
+                    <button class="button danger">Retirer</button>
+                </form>
+            <% } %>
+        </li>
+    <% } %>
+</ul>
+<details class="panel spaced">
+    <summary>Ajouter un admin</summary>
+    <form method="post" action="/admins">
+        <div class="fields">
+            <label class="field">Identifiant <input name="username" autocapitalize="none" autocomplete="off" required></label>
+            <label class="field">Mot de passe <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+        </div>
+        <button class="button primary">Ajouter</button>
+    </form>
+</details>

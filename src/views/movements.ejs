@@ -1,0 +1,40 @@
+<div class="heading">
+    <div>
+        <h1><%= currentBand.name %></h1>
+        <p class="balance"><%= formatEuros(balance) %></p>
+        <small>Solde des mouvements validés</small>
+    </div>
+    <% if (!currentBand.archived) { %>
+        <a class="button primary" href="<%= url %>/nouveau">Nouveau mouvement</a>
+    <% } %>
+</div>
+<% if (currentBand.archived) { %><p class="notice">Ce groupe est archivé : ses mouvements sont en lecture seule.</p><% } %>
+
+<% const list = (movements) => { %>
+    <ul class="list">
+        <% for (const movement of movements) { %>
+            <li>
+                <a class="row" href="<%= url %>/<%= movement.id %>">
+                    <strong><%= movement.description %></strong>
+                    <span class="amount <%= movement.type %>"><%= formatEuros(signedCents(movement), true) %></span>
+                    <small><%= [
+                        formatDay(movement.day),
+                        movement.category,
+                        movement.author && `saisi par ${movement.author}`,
+                        movement.documentCount && `${movement.documentCount} justificatif${movement.documentCount > 1 ? 's' : ''}`
+                    ].filter(Boolean).join(' · ') %></small>
+                    <% if (!movement.validated) { %><span class="tag">En attente</span><% } %>
+                </a>
+            </li>
+        <% } %>
+    </ul>
+<% } %>
+
+<% if (pending.length > 0) { %>
+    <h2>En attente</h2>
+    <% list(pending) %>
+<% } %>
+<h2>Validés</h2>
+<% if (validated.length > 0) list(validated); else { %>
+    <p class="muted">Aucun mouvement validé pour l'instant.</p>
+<% } %>

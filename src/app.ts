@@ -1,6 +1,13 @@
 import path from 'node:path';
 import express, { type Express } from 'express';
+import { accountRoutes, adminRoutes } from './auth/routes.ts';
+import { bandRoutes } from './bands/routes.ts';
+import { formatDay } from './dates.ts';
 import type { Database } from './db/database.ts';
+import { formatEuros } from './money.ts';
+import { DocumentStore } from './movements/documents.ts';
+import { signedCents } from './movements/movements.ts';
+import { loadMenu } from './web/access.ts';
 import { handleError, notFound } from './web/errors.ts';
 import { loginRoutes, requireLogin } from './web/login.ts';
 import { renderPage } from './web/render.ts';
@@ -10,17 +17,20 @@ import { loadAccount, sessions } from './web/session.ts';
 export interface AppOptions {
     db: Database;
     sessionDb: Database;
+    /** Dossier des justificatifs. */
+    documentsDir: string;
     sessionSecret: string;
     sessionMaxAge: number;
 }
 
-export function createApp({ db, sessionDb, sessionSecret, sessionMaxAge }: AppOptions): Express {
+export function createApp({ db, sessionDb, documentsDir, sessionSecret, sessionMaxAge }: AppOptions): Express {
     const app = express();
     app.disable('x-powered-by');
     // nginx tourne sur la même machine et indique si la connexion est en HTTPS
     app.set('trust proxy', 'loopback');
     app.set('view engine', 'ejs');
     app.set('views', path.join(import.meta.dirname, 'views'));
+    Object.assign(app.locals, { formatDay, formatEuros, signedCents });
 
     app.use(securityHeaders);
     app.use('/static', express.static(path.join(import.meta.dirname, 'public')));
@@ -44,7 +54,16 @@ export function createApp({ db, sessionDb, sessionSecret, sessionMaxAge }: AppOp
     app.use(loginRoutes(db));
 
     app.use(requireLogin);
-    app.get('/', (_req, res) => renderPage(res, 'home', { title: 'Accueil' }));
+    app.use(loadMenu(db));
+    app.get('/', (_req, res) => {
+        const { account } = res.locals;
+        if (account!.isAdmin) return res.redirect('/groupes');
+        if (account!.band) return res.redirect(`/groupes/${account!.band.id}/mouvements`);
+        renderPage(res, 'no-access', { title: 'Tah Prod' });
+    });
+    app.use('/groupes', bandRoutes(db, new DocumentStore(db, documentsDir)));
+    app.use('/admins', adminRoutes(db));
+    app.use('/compte', accountRoutes(db));
 
     app.use(notFound);
     app.use(handleError);

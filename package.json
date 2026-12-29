@@ -31,13 +31,14 @@
         "googleapis": "^166.0.0",
         "jspdf": "^3.0.4",
         "jspdf-autotable": "^5.0.2",
-        "multer": "^2.0.2",
+        "multer": "^2.5.0",
         "rakui-css": "^1.0.2",
         "sqlite3": "^5.1.7"
     },
     "devDependencies": {
         "@types/express": "^5.0.6",
         "@types/express-session": "^1.19.0",
+        "@types/multer": "^2.3.0",
         "@types/node": "^26.6.12",
         "@types/supertest": "^7.2.1",
         "fast-check": "^5.0.1",

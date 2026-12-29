@@ -1,5 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+
+export const MIN_PASSWORD_LENGTH = 10;
 
 const ROUNDS = 12;
 
@@ -22,4 +24,11 @@ export async function verifyPassword(password: string, hash: string | undefined)
  */
 export function passwordStamp(hash: string): string {
     return createHash('sha256').update(hash).digest('base64url').slice(0, 22);
+}
+
+// Sans les caractères faciles à confondre : 0 et O, 1, l et I
+const ALPHABET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generatePassword(): string {
+    return Array.from({ length: 14 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 }

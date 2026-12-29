@@ -1,0 +1,54 @@
+<h1><%= band.name %></h1>
+<% if (band.archived) { %><p class="notice">Ce groupe est archivé : ses mouvements sont en lecture seule.</p><% } %>
+
+<h2>Comptes</h2>
+<ul class="list">
+    <li class="row">
+        <strong><%= username %></strong>
+        <form method="post" action="<%= url %>/mot-de-passe" data-confirm="Remplacer le mot de passe de <%= username %> ?">
+            <button class="button">Nouveau mot de passe</button>
+        </form>
+        <small>Compte principal</small>
+    </li>
+    <% for (const credential of credentials) { %>
+        <li class="row">
+            <strong><%= credential.username %></strong>
+            <div class="actions">
+                <form method="post" action="<%= url %>/comptes/<%= credential.id %>/mot-de-passe" data-confirm="Remplacer le mot de passe de <%= credential.username %> ?">
+                    <button class="button">Nouveau mot de passe</button>
+                </form>
+                <form method="post" action="<%= url %>/comptes/<%= credential.id %>/supprimer" data-confirm="Supprimer l'accès de <%= credential.username %> ?">
+                    <button class="button danger">Supprimer</button>
+                </form>
+            </div>
+            <small><%= credential.label %></small>
+        </li>
+    <% } %>
+</ul>
+
+<details class="panel spaced">
+    <summary>Ajouter un accès</summary>
+    <form method="post" action="<%= url %>/comptes">
+        <div class="fields">
+            <label class="field">Pour qui <input name="label" placeholder="Batteur" required></label>
+            <label class="field">Identifiant <input name="username" autocapitalize="none" autocomplete="off" required></label>
+        </div>
+        <button class="button primary">Créer l'accès</button>
+    </form>
+</details>
+
+<h2>Groupe</h2>
+<form class="panel" method="post" action="<%= url %>/nom">
+    <label class="field">Nom <input name="name" value="<%= band.name %>" required></label>
+    <button class="button primary">Enregistrer</button>
+</form>
+<div class="actions spaced">
+    <% if (band.archived) { %>
+        <form method="post" action="<%= url %>/rouvrir"><button class="button">Rouvrir le groupe</button></form>
+    <% } else { %>
+        <form method="post" action="<%= url %>/archiver" data-confirm="Archiver <%= band.name %> ?"><button class="button">Archiver le groupe</button></form>
+    <% } %>
+    <% if (deletable) { %>
+        <form method="post" action="<%= url %>/supprimer" data-confirm="Supprimer <%= band.name %> et tous ses accès ?"><button class="button danger">Supprimer le groupe</button></form>
+    <% } %>
+</div>
