@@ -1,6 +1,6 @@
 {
     "name": "tahprod",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "scripts": {
         "start": "node --env-file-if-exists=.env src/main.ts",
         "create-admin": "node --env-file-if-exists=.env src/cli/create-admin.ts",

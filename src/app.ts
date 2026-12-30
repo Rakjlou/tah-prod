@@ -69,9 +69,10 @@ export function createApp(options: AppOptions): { app: Express; qontoInvoices: Q
 
     app.use(requireLogin);
     app.use(loadMenu(db));
-    // Une action a pu changer le paiement d'une facture : Qonto l'apprend une fois la réponse envoyée
+    // Une action d'admin a pu changer le paiement d'une facture : Qonto l'apprend une fois la réponse
+    // envoyée. Rien de ce que fait un groupe ne déclenche un échange avec Qonto
     app.use((req, res, next) => {
-        if (req.method === 'POST') res.on('finish', () => void qontoInvoices.catchUp());
+        if (req.method === 'POST' && res.locals.account!.isAdmin) res.on('finish', () => void qontoInvoices.catchUp());
         next();
     });
     app.get('/', (_req, res) => {

@@ -4,8 +4,8 @@ Keeps the accounts of a few bands: income and expenses, receipts, invoices, and 
 
 Qonto issues the invoices (number, PDF, credit notes) and sends them, by email or as e-invoices. Tah Prod keeps the drafts, the band, the pending movement and a copy of every PDF.
 
-- **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data.
-- **Admins** do the same for any band without changing account, assign Qonto transfers to bands, and manage accounts and settings.
+- **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data, and nothing they do ever reaches Qonto: they ask an admin to issue an invoice.
+- **Admins** do the same for any band without changing account, issue and send invoices, assign Qonto transfers to bands, and manage accounts and settings.
 
 A movement stays pending, and out of the balance, until bank transfers cover its full amount or an admin validates it by hand.
 
