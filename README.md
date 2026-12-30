@@ -63,6 +63,10 @@ Everything lives in the data directory (`DATA_DIR`, default `./data`):
 - One request can carry 5 files of 15 MB, below the 100 MB limit of rak.
 - `rak rollback` restores the code, not the data.
 
+## Releases
+
+Versions follow [semver](https://semver.org): major for a breaking change, minor for a feature, patch for a fix. To release, merge a pull request that sets the version with `npm version X.Y.Z --no-git-tag-version`, then tag that commit of `main` as `vX.Y.Z`. The tag always equals the version in `package.json`, and is never moved: a mistake gets a new version. A tag is meant to trigger the production deployment, so only create one when it is time to go live.
+
 ## Moving from version 1
 
 Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
