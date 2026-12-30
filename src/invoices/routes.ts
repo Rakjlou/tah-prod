@@ -2,10 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listCategories } from '../movements/movements.ts';
+import { movementDetails } from '../movements/details.ts';
 import type { QontoClient } from '../qonto/client.ts';
 import { getInvoiceSettings } from '../settings/settings.ts';
 import { UserError } from '../user-error.ts';
-import { accountOf, bandOf, openAllBands, requireAdmin } from '../web/access.ts';
+import { accountOf, bandOf, requireAdmin } from '../web/access.ts';
 import { field, idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
@@ -29,8 +30,7 @@ import {
     createInvoiceMovement,
     deleteDraft,
     getInvoice,
-    listAllInvoices,
-    listInvoices,
+    lineCents,
     requireEditable,
     setPaid,
     setRequested,
@@ -41,6 +41,8 @@ import {
 import type { QontoInvoices } from './qonto-invoices.ts';
 import { refreshEinvoice, sendByEmail, sendEinvoice } from './sending.ts';
 
+const REQUESTED = 'Demande envoyée : un admin va relire et émettre la facture.';
+
 /**
  * Factures d'un groupe déjà ouvert par openBand, communes au groupe et à l'admin.
  * Tout ce qui parle à Qonto, ou lui sera signalé, est réservé aux admins.
@@ -48,25 +50,22 @@ import { refreshEinvoice, sendByEmail, sendEinvoice } from './sending.ts';
 export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: QontoClient, qontoInvoices: QontoInvoices): Router {
     const router = Router();
     const listUrl = (res: Response) => `/groupes/${bandOf(res).id}/factures`;
+    const movementsUrl = (res: Response) => `/groupes/${bandOf(res).id}/mouvements`;
     const keyOf = (req: Request, res: Response): InvoiceKey => ({ bandId: bandOf(res).id, id: idParam(req, 'id') });
     const incomeCategories = () => listCategories(db).filter(({ type }) => type !== 'expense');
 
-    router.get('/', (_req, res) => {
-        renderPage(res, 'invoices', {
-            title: `Factures de ${bandOf(res).name}`,
-            section: 'invoices',
-            url: listUrl(res),
-            invoices: listInvoices(db, bandOf(res).id)
-        });
-    });
+    // Les factures sont listées avec les mouvements
+    router.get('/', (_req, res) => res.redirect(`${movementsUrl(res)}?vue=factures`));
 
     const showForm = (res: Response, form: InvoiceForm, invoice: Invoice | null, error: string | null = null) =>
         renderPage(res, 'invoice-form', {
-            title: invoice ? 'Modifier la facture' : 'Nouvelle facture',
-            section: 'invoices',
+            title: invoice ? 'Modifier la facture' : 'Nouveau mouvement',
+            section: 'movements',
             url: listUrl(res),
+            movementsUrl: movementsUrl(res),
             invoice,
             form,
+            categories: incomeCategories(),
             countries: COUNTRIES,
             error
         });
@@ -80,15 +79,21 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
             showForm(res, { ...form, lines: lines.length > 0 ? lines.slice(0, MAX_LINES) : [EMPTY_LINE] }, invoice);
             return null;
         }
-        const input = parseForm(form);
-        if (typeof input === 'string') {
+        const refuse = (message: string) => {
             res.status(422);
-            showForm(res, form, invoice, input);
+            showForm(res, form, invoice, message);
             return null;
-        }
-        if (!invoice) return createDraft(db, bandOf(res).id, input);
-        updateDraft(db, invoice, input);
-        return invoice.id;
+        };
+        const input = parseForm(form, incomeCategories());
+        if (typeof input === 'string') return refuse(input);
+        const wantsIssue = action === 'demander';
+        if (wantsIssue && input.lines.every((line) => lineCents(line) === 0)) return refuse('Le total de la facture est à zéro.');
+
+        const id = invoice ? invoice.id : createDraft(db, bandOf(res).id, input);
+        if (invoice) updateDraft(db, invoice, input);
+        if (wantsIssue) setRequested(db, { bandId: bandOf(res).id, id }, true);
+        flash(req, 'success', wantsIssue ? REQUESTED : 'Brouillon enregistré.');
+        return id;
     };
 
     router.get('/nouvelle', (_req, res) => showForm(res, emptyForm(getInvoiceSettings(db)), null));
@@ -102,11 +107,13 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
         const invoice = getInvoice(db, keyOf(req, res));
         renderPage(res, 'invoice', {
             title: invoice.number ? `Facture ${invoice.number}` : 'Brouillon de facture',
-            section: 'invoices',
+            section: 'movements',
             url: listUrl(res),
             invoice,
-            movement: invoice.movementId ? findMovement(db, invoice.movementId) : null,
-            categories: incomeCategories(),
+            ...(invoice.movementId
+                ? movementDetails(db, documents, findMovement(db, invoice.movementId), res)
+                : { movement: null, categories: incomeCategories() }),
+            movementsUrl: movementsUrl(res),
             seen: contentHash(invoice),
             formatQuantity
         });
@@ -207,7 +214,7 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
     act('mouvement', 'Mouvement créé, en attente du paiement.', (key, req, res) =>
         createInvoiceMovement(db, key, Number(field(req, 'category')) || 0, accountOf(res).username)
     );
-    act('demander', "Demande envoyée : un admin va relire et émettre la facture.", (key) => setRequested(db, key, true));
+    act('demander', REQUESTED, (key) => setRequested(db, key, true));
     act('ne-plus-demander', "Demande d'émission retirée.", (key) => setRequested(db, key, false));
 
     router.post('/:id/payee', requireAdmin, (req, res) => {
@@ -227,7 +234,7 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
     router.post('/:id/supprimer', (req, res) => {
         deleteDraft(db, keyOf(req, res));
         flash(req, 'success', 'Brouillon supprimé.');
-        res.redirect(303, listUrl(res));
+        res.redirect(303, movementsUrl(res));
     });
 
     return router;
@@ -235,13 +242,4 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
 
 function fileName({ number }: Invoice): string {
     return number!.replace(/[^\w-]/g, '_');
-}
-
-/** Factures de tous les groupes, pour les admins. */
-export function allInvoicesRoutes(db: Database): Router {
-    const router = Router();
-    router.get('/', openAllBands, (_req, res) => {
-        renderPage(res, 'all-invoices', { title: 'Toutes les factures', section: 'invoices', invoices: listAllInvoices(db) });
-    });
-    return router;
 }

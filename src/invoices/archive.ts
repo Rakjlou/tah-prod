@@ -6,7 +6,7 @@ import { findBand } from '../bands/bands.ts';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
 import { getSetting } from '../settings/settings.ts';
-import { getInvoice, listAllInvoices, setFile, type InvoiceKey } from './invoices.ts';
+import { getInvoice, listInvoices, setFile, type InvoiceKey } from './invoices.ts';
 import { renderInvoice } from './pdf.ts';
 
 /** Réglages de la version 1, imprimés sur ses factures. */
@@ -48,7 +48,7 @@ export async function archivePdf(db: Database, documents: DocumentStore, key: In
 }
 
 export async function archiveIssued(db: Database, documents: DocumentStore): Promise<void> {
-    for (const { bandId, id, number, status, qontoId } of listAllInvoices(db)) {
+    for (const { bandId, id, number, status, qontoId } of listInvoices(db)) {
         if (!number || status === 'draft' || qontoId) continue;
         try {
             await archivePdf(db, documents, { bandId, id });

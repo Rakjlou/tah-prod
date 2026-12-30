@@ -7,7 +7,6 @@ import { bandRoutes } from './bands/routes.ts';
 import { formatDay } from './dates.ts';
 import type { Database } from './db/database.ts';
 import { QontoInvoices } from './invoices/qonto-invoices.ts';
-import { allInvoicesRoutes } from './invoices/routes.ts';
 import { formatEuros } from './money.ts';
 import { DocumentStore } from './movements/documents.ts';
 import { signedCents } from './movements/movements.ts';
@@ -84,7 +83,7 @@ export function createApp(options: AppOptions): { app: Express; qontoInvoices: Q
     });
     app.use('/groupes', bandRoutes(db, documents, qonto, qontoInvoices));
     app.use('/mouvements', allMovementsRoutes(db));
-    app.use('/factures', allInvoicesRoutes(db));
+    app.get('/factures', (_req, res) => res.redirect('/mouvements?vue=factures'));
     app.use('/virements', transferRoutes(db, qonto, sync));
     app.use('/reglages', settingsRoutes(db, qonto));
     app.use('/admins', adminRoutes(db));

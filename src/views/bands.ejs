@@ -1,12 +1,12 @@
 <h1>Tous les groupes</h1>
 <p class="balance"><%= formatEuros(balance) %></p>
-<small>Solde des mouvements validés<%= archived.length > 0 ? ', groupes archivés compris' : '' %></small>
+<small>Somme des soldes des groupes<%= archived.length > 0 ? ', groupes archivés compris' : '' %></small>
 
 <%
     const pending = [...active, ...archived].reduce((sum, band) => sum + band.pending, 0);
     const tasks = [
-        [transferCount, '/virements', 'Virements à attribuer'],
-        [requestCount, '/factures', 'Factures à émettre'],
+        [transferCount, '/virements', 'Virements Qonto à attribuer'],
+        [requestCount, '/mouvements', 'Factures à émettre'],
         [pending, '/mouvements', 'Mouvements en attente'],
         [findingCount, '/virements/verification', 'Rapprochements à vérifier']
     ].filter(([count]) => count > 0);

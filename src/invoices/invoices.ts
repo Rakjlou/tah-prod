@@ -37,6 +37,8 @@ export interface Client {
 
 export interface InvoiceInput {
     client: Client;
+    /** Catégorie du mouvement créé à l'émission. Null pour les brouillons d'avant la version 3.3. */
+    categoryId: number | null;
     serviceDay: string | null;
     paymentDays: number;
     notes: string | null;
@@ -60,6 +62,8 @@ export interface InvoiceSummary {
      * interrompue : il ne change plus tant qu'elle n'a pas été reprise.
      */
     qontoId: string | null;
+    movementId: number | null;
+    createdDay: string;
 }
 
 export interface Invoice extends InvoiceSummary, Omit<InvoiceInput, 'client' | 'lines'> {
@@ -68,7 +72,6 @@ export interface Invoice extends InvoiceSummary, Omit<InvoiceInput, 'client' | '
     clientAddress: string;
     clientSiret: string | null;
     lines: (InvoiceLine & { cents: Cents })[];
-    movementId: number | null;
     creditNoteId: string | null;
     /** Fichiers gardés dans le dossier des documents. */
     pdfName: string | null;
@@ -121,6 +124,8 @@ interface InvoiceRow {
     credit_note_sent_day: string | null;
     einvoice_status: string | null;
     requested_day: string | null;
+    category_id: number | null;
+    created_at: string;
 }
 
 /** La colonne du numéro est obligatoire et unique : un brouillon y met un texte provisoire. */
@@ -136,7 +141,9 @@ function toSummary(row: InvoiceRow): InvoiceSummary {
         clientName: row.client_name,
         cents: centsFromEuros(row.total_amount),
         requestedDay: row.status === 'draft' ? row.requested_day : null,
-        qontoId: row.qonto_id
+        qontoId: row.qonto_id,
+        movementId: row.transaction_id,
+        createdDay: toDay(row.created_at) ?? ''
     };
 }
 
@@ -159,16 +166,11 @@ export function lineCents({ quantity, unitCents }: InvoiceLine): Cents {
     return Math.round((quantity * unitCents) / 1000);
 }
 
-export function listInvoices(db: Database, bandId: number): InvoiceSummary[] {
-    return db.all<InvoiceRow>('SELECT * FROM invoices WHERE band_id = ? ORDER BY id DESC', bandId).map(toSummary);
-}
-
-export function listAllInvoices(db: Database): (InvoiceSummary & { bandName: string })[] {
+/** Factures d'un groupe, ou de tous si aucun n'est précisé. */
+export function listInvoices(db: Database, bandId?: number): InvoiceSummary[] {
     return db
-        .all<InvoiceRow & { band_name: string }>(
-            'SELECT i.*, b.name AS band_name FROM invoices i JOIN bands b ON b.id = i.band_id ORDER BY i.id DESC'
-        )
-        .map((row) => ({ ...toSummary(row), bandName: row.band_name }));
+        .all<InvoiceRow>('SELECT * FROM invoices WHERE ?1 IS NULL OR band_id = ?1 ORDER BY id DESC', bandId ?? null)
+        .map(toSummary);
 }
 
 /** Le groupe fait partie de la recherche : on n'atteint jamais la facture d'un autre. */
@@ -178,6 +180,7 @@ export function getInvoice(db: Database, { bandId, id }: InvoiceKey): Invoice {
     return {
         ...toSummary(row),
         client: toClient(row),
+        categoryId: row.category_id,
         serviceDay: toDay(row.service_date),
         paymentDays: row.payment_days ?? 0,
         clientAddress: row.client_address,
@@ -198,7 +201,6 @@ export function getInvoice(db: Database, { bandId, id }: InvoiceKey): Invoice {
                 unitCents: centsFromEuros(line.unit_price),
                 cents: centsFromEuros(line.total)
             })),
-        movementId: row.transaction_id,
         creditNoteId: row.credit_note_id,
         pdfName: row.pdf_name,
         creditNotePdfName: row.credit_note_pdf_name,
@@ -404,12 +406,12 @@ export function setEinvoiceStatus(db: Database, id: number, status: string): voi
     db.run('UPDATE invoices SET einvoice_status = ? WHERE id = ?', status, id);
 }
 
-function write(db: Database, id: number, { client, serviceDay, paymentDays, notes, lines }: InvoiceInput): void {
+function write(db: Database, id: number, { client, categoryId, serviceDay, paymentDays, notes, lines }: InvoiceInput): void {
     const total = lines.reduce((sum, line) => sum + lineCents(line), 0);
     db.run(
         `UPDATE invoices
          SET client_first_name = ?, client_name = ?, client_siret = ?, client_email = ?, client_street = ?, client_zip = ?,
-             client_city = ?, client_country = ?, client_address = ?, service_date = ?, payment_days = ?, notes = ?,
+             client_city = ?, client_country = ?, client_address = ?, category_id = ?, service_date = ?, payment_days = ?, notes = ?,
              total_amount = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
         client.firstName,
@@ -421,6 +423,7 @@ function write(db: Database, id: number, { client, serviceDay, paymentDays, note
         client.city,
         client.country,
         `${client.street}\n${client.zip} ${client.city}`,
+        categoryId,
         serviceDay,
         paymentDays,
         notes,

@@ -131,6 +131,18 @@ describe('Saisie d\'un mouvement', () => {
     });
 });
 
+describe('Formulaire de saisie', () => {
+    it('ne propose que les catégories du sens choisi', async () => {
+        const expense = (await member.get(`${url()}/nouveau`).expect(200)).text;
+        const income = (await member.get(`${url()}/nouveau?sens=recette`).expect(200)).text;
+        assert.match(expense, />Studio</);
+        assert.doesNotMatch(expense, />Music revenue</);
+        assert.match(income, />Music revenue</);
+        assert.doesNotMatch(income, />Studio</);
+        assert.match(income, /name="type" value="income"/);
+    });
+});
+
 describe('Accès aux groupes', () => {
     it("un groupe ne voit ni ne modifie rien chez un autre", async () => {
         const id = addMovement(test.db, otherBand);

@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { isDay } from '../dates.ts';
 import { eurosFromCents, parseEuros } from '../money.ts';
+import type { Category } from '../movements/movements.ts';
 import { isSiret, type InvoiceSettings } from '../settings/settings.ts';
 import { field, fieldList } from '../web/forms.ts';
 import type { Client, Invoice, InvoiceInput, InvoiceLine } from './invoices.ts';
@@ -20,6 +21,7 @@ const TEXTS = {
     zip: 20,
     city: 50,
     country: 2,
+    category: 20,
     serviceDay: 10,
     paymentDays: 2,
     notes: 1000
@@ -65,6 +67,7 @@ export function emptyForm({ paymentDays }: InvoiceSettings): InvoiceForm {
         zip: '',
         city: '',
         country: 'FR',
+        category: '',
         serviceDay: '',
         paymentDays,
         notes: '',
@@ -80,6 +83,7 @@ export function formFrom(invoice: Invoice): InvoiceForm {
         firstName: client.firstName ?? '',
         siret: client.siret ?? '',
         email: client.email ?? '',
+        category: String(invoice.categoryId ?? ''),
         serviceDay: invoice.serviceDay ?? '',
         paymentDays: String(invoice.paymentDays),
         notes: invoice.notes ?? '',
@@ -135,7 +139,7 @@ export function readForm(req: Request): InvoiceForm {
 }
 
 /** Renvoie le contenu à enregistrer, ou le message à afficher si la saisie est incorrecte. */
-export function parseForm(form: InvoiceForm): InvoiceInput | string {
+export function parseForm(form: InvoiceForm, incomeCategories: readonly Category[]): InvoiceInput | string {
     const isPerson = form.kind === 'personne';
     if (form.name.length < 2 || (isPerson && !form.firstName)) return 'Indique le nom du client, et son prénom si c\'est une personne.';
     if (!form.street || !form.zip || !form.city) return "Indique l'adresse complète du client.";
@@ -144,6 +148,8 @@ export function parseForm(form: InvoiceForm): InvoiceInput | string {
     if (!isPerson && !form.siret) return "Indique le SIRET de la structure. Si elle n'en a pas, facture une personne.";
     if (!isPerson && form.country === 'FR' && !isSiret(form.siret)) return 'Un SIRET compte 14 chiffres.';
     if (form.email && !isEmail(form.email)) return "L'adresse e-mail n'est pas valide.";
+    const category = incomeCategories.find(({ id }) => String(id) === form.category);
+    if (!category) return 'Choisis une catégorie.';
     if (form.serviceDay && !isDay(form.serviceDay)) return "La date de la prestation n'est pas valide.";
     if (!/^\d{1,2}$/.test(form.paymentDays)) return 'Le délai de paiement doit être un nombre de jours, 99 au plus.';
     if (TEXT_NAMES.some((name) => form[name].length > TEXTS[name])) return 'Un des textes est trop long.';
@@ -172,6 +178,7 @@ export function parseForm(form: InvoiceForm): InvoiceInput | string {
             city: form.city,
             country: form.country
         },
+        categoryId: category.id,
         serviceDay: form.serviceDay || null,
         paymentDays: Number(form.paymentDays),
         notes: form.notes || null,

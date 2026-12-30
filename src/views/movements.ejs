@@ -2,7 +2,7 @@
     <div>
         <h1><%= title %></h1>
         <p class="balance"><%= formatEuros(balance) %></p>
-        <small>Solde des mouvements validés</small>
+        <small>Solde des mouvements validés<%= unpaid ? ` · ${formatEuros(unpaid)} de factures à encaisser` : '' %></small>
     </div>
     <% if (currentBand && !currentBand.archived) { %>
         <a class="button primary" href="<%= url %>/nouveau">Nouveau mouvement</a>
@@ -10,13 +10,23 @@
 </div>
 <% if (currentBand?.archived) { %><p class="notice">Ce groupe est archivé : ses mouvements sont en lecture seule.</p><% } %>
 
-<% if (pending.length > 0) { %>
-    <h2>En attente</h2>
-    <%- include('partials/movement-list', { movements: pending }) %>
+<p class="views">
+    <a href="<%= url %>" <%- view ? '' : 'aria-current="true"' %>>Tout</a>
+    <a href="<%= url %>?vue=factures" <%- view ? 'aria-current="true"' : '' %>>Factures seulement</a>
+</p>
+
+<% if (toIssue.length > 0) { %>
+    <h2>Factures à émettre</h2>
+    <%- include('partials/entry-list', { entries: toIssue }) %>
 <% } %>
-<h2>Validés</h2>
-<% if (validated.length > 0) { %>
-    <%- include('partials/movement-list', { movements: validated }) %>
-<% } else { %>
-    <p class="muted">Aucun mouvement validé pour l'instant.</p>
+<% if (open.length > 0) { %>
+    <h2>En cours</h2>
+    <%- include('partials/entry-list', { entries: open }) %>
+<% } %>
+<% if (done.length > 0) { %>
+    <h2>Passés</h2>
+    <%- include('partials/entry-list', { entries: done }) %>
+<% } %>
+<% if (toIssue.length + open.length + done.length === 0) { %>
+    <p class="muted spaced"><%= view ? "Aucune facture pour l'instant." : "Aucun mouvement pour l'instant." %></p>
 <% } %>
