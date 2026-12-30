@@ -15,9 +15,8 @@
             <% if (account && account.isAdmin && bandChoices.length > 0) { %>
                 <form class="act-for" action="/groupes/ouvrir">
                     <select name="groupe" aria-label="Agir pour" data-submit-on-change>
-                        <% if (!bandChoices.some((band) => band.id === currentBand?.id)) { %>
-                            <option value="" selected><%= currentBand ? `${currentBand.name} (archivé)` : 'Choisir un groupe' %></option>
-                        <% } %>
+                        <option value="">Tous les groupes</option>
+                        <% if (currentBand?.archived) { %><option value="<%= currentBand.id %>" selected><%= currentBand.name %> (archivé)</option><% } %>
                         <% for (const band of bandChoices) { %>
                             <option value="<%= band.id %>" <%= band.id === currentBand?.id ? 'selected' : '' %>>Pour <%= band.name %></option>
                         <% } %>
@@ -33,11 +32,11 @@
                 <% const link = (name, href, text) => { %>
                     <a href="<%= href %>" <%- section === name ? 'aria-current="page"' : '' %>><%= text %></a>
                 <% } %>
-                <% if (account.isAdmin) link('transfers', '/virements', transferCount ? `Virements (${transferCount})` : 'Virements') %>
-                <% if (requestCount || section === 'all-invoices') link('all-invoices', '/factures', requestCount ? `À émettre (${requestCount})` : 'Toutes les factures') %>
-                <% if (account.isAdmin) link('bands', '/groupes', 'Groupes') %>
-                <% if (currentBand) link('movements', `/groupes/${currentBand.id}/mouvements`, 'Mouvements') %>
-                <% if (currentBand) link('invoices', `/groupes/${currentBand.id}/factures`, 'Factures') %>
+                <% const scope = currentBand ? `/groupes/${currentBand.id}` : '', count = (text, number) => number ? `${text} (${number})` : text; %>
+                <% if (account.isAdmin) link('bands', '/groupes', 'Ensemble') %>
+                <% if (account.isAdmin) link('transfers', '/virements', count('Virements', transferCount)) %>
+                <% if (account.isAdmin || currentBand) link('movements', `${scope}/mouvements`, 'Mouvements') %>
+                <% if (account.isAdmin || currentBand) link('invoices', `${scope}/factures`, count('Factures', currentBand ? 0 : requestCount)) %>
                 <% if (account.isAdmin && currentBand) link('access', `/groupes/${currentBand.id}/acces`, 'Accès') %>
                 <% if (account.isAdmin) link('settings', '/reglages', 'Réglages') %>
                 <% link('account', '/compte', 'Compte') %>

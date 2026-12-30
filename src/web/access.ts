@@ -9,7 +9,7 @@ import { idParam } from './forms.ts';
 
 declare module 'express-session' {
     interface SessionData {
-        /** Dernier groupe ouvert par un admin, proposé d'office dans le menu. */
+        /** Groupe pour lequel un admin agit. Absent : tous les groupes. */
         bandId: number;
     }
 }
@@ -17,7 +17,7 @@ declare module 'express-session' {
 declare global {
     namespace Express {
         interface Locals {
-            /** Groupe de la page en cours, ou dernier groupe ouvert. */
+            /** Groupe de la page en cours, ou dernier groupe ouvert. Null pour tous les groupes. */
             currentBand: Band | null;
             /** Groupes entre lesquels un admin peut choisir. */
             bandChoices: BandSummary[];
@@ -68,6 +68,16 @@ export function openBand(db: Database): RequestHandler {
         next();
     };
 }
+
+/** Page d'admin qui réunit tous les groupes : on n'agit plus pour l'un d'eux. */
+export const openAllBands: RequestHandler = (req, res, next) => {
+    requireAdmin(req, res, (error?: unknown) => {
+        if (error) return next(error);
+        res.locals.currentBand = null;
+        delete req.session.bandId;
+        next();
+    });
+};
 
 /** Un groupe archivé reste consultable, mais plus rien ne s'y enregistre. */
 export const refuseWritesWhenArchived: RequestHandler = (req, res, next) => {

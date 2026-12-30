@@ -5,7 +5,7 @@ import { findMovement, listCategories } from '../movements/movements.ts';
 import type { QontoClient } from '../qonto/client.ts';
 import { getInvoiceSettings } from '../settings/settings.ts';
 import { UserError } from '../user-error.ts';
-import { accountOf, bandOf, requireAdmin } from '../web/access.ts';
+import { accountOf, bandOf, openAllBands, requireAdmin } from '../web/access.ts';
 import { field, idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
@@ -240,8 +240,8 @@ function fileName({ number }: Invoice): string {
 /** Factures de tous les groupes, pour les admins. */
 export function allInvoicesRoutes(db: Database): Router {
     const router = Router();
-    router.get('/', requireAdmin, (_req, res) => {
-        renderPage(res, 'all-invoices', { title: 'Toutes les factures', section: 'all-invoices', invoices: listAllInvoices(db) });
+    router.get('/', openAllBands, (_req, res) => {
+        renderPage(res, 'all-invoices', { title: 'Toutes les factures', section: 'invoices', invoices: listAllInvoices(db) });
     });
     return router;
 }

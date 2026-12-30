@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { Database } from '../db/database.ts';
-import { accountOf, bandOf, requireAdmin } from '../web/access.ts';
+import { accountOf, bandOf, openAllBands, requireAdmin } from '../web/access.ts';
 import { idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
@@ -14,6 +14,7 @@ import {
     deleteMovement,
     getMovement,
     hasFixedAmount,
+    listAllMovements,
     listCategories,
     listLinkedTransfers,
     listMovements,
@@ -181,5 +182,22 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
         res.redirect(303, urlOf(res, movement.id));
     });
 
+    return router;
+}
+
+/** Mouvements de tous les groupes, pour les admins. */
+export function allMovementsRoutes(db: Database): Router {
+    const router = Router();
+    router.get('/', openAllBands, (_req, res) => {
+        const movements = listAllMovements(db);
+        renderPage(res, 'movements', {
+            title: 'Tous les mouvements',
+            section: 'movements',
+            url: null,
+            balance: balance(movements),
+            pending: movements.filter((movement) => !movement.validated),
+            validated: movements.filter((movement) => movement.validated)
+        });
+    });
     return router;
 }

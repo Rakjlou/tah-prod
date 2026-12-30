@@ -5,7 +5,7 @@ Keeps the accounts of a few bands: income and expenses, receipts, invoices, and 
 Qonto issues the invoices (number, PDF, credit notes) and sends them, by email or as e-invoices. Tah Prod keeps the drafts, the band, the pending movement and a copy of every PDF.
 
 - **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data, and nothing they do ever reaches Qonto: they ask an admin to issue an invoice.
-- **Admins** do the same for any band without changing account, issue and send invoices, assign Qonto transfers to bands, and manage accounts and settings.
+- **Admins** start from an overview of all bands, and do the same for any band without changing account, issue and send invoices, assign Qonto transfers to bands, and manage accounts and settings.
 
 A movement stays pending, and out of the balance, until bank transfers cover its full amount or an admin validates it by hand.
 
@@ -65,7 +65,7 @@ Everything lives in the data directory (`DATA_DIR`, default `./data`):
 
 ## Releases
 
-Versions follow [semver](https://semver.org): major for a breaking change, minor for a feature, patch for a fix. To release, merge a pull request that sets the version with `npm version X.Y.Z --no-git-tag-version`, then tag that commit of `main` as `vX.Y.Z`. The tag always equals the version in `package.json`, and is never moved: a mistake gets a new version. A tag is meant to trigger the production deployment, so only create one when it is time to go live.
+Versions follow [semver](https://semver.org): major for a breaking change, minor for a feature, patch for a fix. To release, merge a pull request that sets the version with `npm version X.Y.Z --no-git-tag-version`, then tag that commit of `main` as `vX.Y.Z`. The tag always equals the version in `package.json`, and is never moved: a mistake gets a new version. A tag goes to production at once, so only create one when it is time to go live.
 
 ## Moving from version 1
 

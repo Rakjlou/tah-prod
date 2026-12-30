@@ -1,4 +1,28 @@
-<h1>Groupes</h1>
+<h1>Tous les groupes</h1>
+<p class="balance"><%= formatEuros(balance) %></p>
+<small>Solde des mouvements validés<%= archived.length > 0 ? ', groupes archivés compris' : '' %></small>
+
+<%
+    const pending = [...active, ...archived].reduce((sum, band) => sum + band.pending, 0);
+    const tasks = [
+        [transferCount, '/virements', 'Virements à attribuer'],
+        [requestCount, '/factures', 'Factures à émettre'],
+        [pending, '/mouvements', 'Mouvements en attente'],
+        [findingCount, '/virements/verification', 'Rapprochements à vérifier']
+    ].filter(([count]) => count > 0);
+%>
+<h2>À faire</h2>
+<% if (tasks.length > 0) { %>
+    <ul class="list">
+        <% for (const [count, href, text] of tasks) { %>
+            <li><a class="row" href="<%= href %>"><strong><%= text %></strong><span class="tag"><%= count %></span></a></li>
+        <% } %>
+    </ul>
+<% } else { %>
+    <p class="muted">Rien à faire pour l'instant.</p>
+<% } %>
+
+<h2>Groupes</h2>
 <% const list = (bands) => { %>
     <ul class="list">
         <% for (const band of bands) { %>
@@ -15,8 +39,6 @@
 <% if (active.length > 0) list(active); else { %>
     <p class="muted">Aucun groupe pour l'instant.</p>
 <% } %>
-
-<p class="spaced"><a href="/factures">Factures de tous les groupes</a></p>
 
 <details class="panel spaced">
     <summary>Ajouter un groupe</summary>

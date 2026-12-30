@@ -104,6 +104,14 @@ export function listMovements(db: Database, bandId: number): Movement[] {
         .map(toMovement);
 }
 
+/** Mouvements de tous les groupes, pour les admins. */
+export function listAllMovements(db: Database): (Movement & { bandName: string })[] {
+    const names = new Map(db.all<{ id: number; name: string }>('SELECT id, name FROM bands').map(({ id, name }) => [id, name]));
+    return db
+        .all<MovementRow>(`${SELECT_MOVEMENT} ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`)
+        .map((row) => ({ ...toMovement(row), bandName: names.get(row.band_id)! }));
+}
+
 /** Le groupe fait partie de la recherche : on n'atteint jamais le mouvement d'un autre. */
 export function getMovement(db: Database, bandId: number, id: number): Movement {
     const row = db.get<MovementRow>(`${SELECT_MOVEMENT} WHERE t.band_id = ? AND t.id = ?`, bandId, id);
