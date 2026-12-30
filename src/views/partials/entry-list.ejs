@@ -1,0 +1,24 @@
+<%# entries : lignes de movements/ledger.ts. bandNames : noms des groupes s'il y en a plusieurs, sinon null %>
+<% const states = { draft: 'Brouillon', requested: 'Émission demandée', unpaid: 'À encaisser', pending: 'En attente' }; %>
+<ul class="list">
+    <% for (const { bandId, movement, invoice, title, cents, day, state } of entries) { %>
+        <li>
+            <a class="row" href="/groupes/<%= bandId %>/<%= invoice ? `factures/${invoice.id}` : `mouvements/${movement.id}` %>">
+                <strong><%= title %></strong>
+                <span class="amount <%= state === 'cancelled' ? 'cancelled' : cents > 0 ? 'income' : 'expense' %>"><%= formatEuros(cents, true) %></span>
+                <small><%= [
+                    bandNames?.get(bandId),
+                    invoice && ['Facture', invoice.number].filter(Boolean).join(' '),
+                    day && formatDay(day),
+                    movement?.category,
+                    movement?.author && !invoice && `saisi par ${movement.author}`,
+                    movement?.documentCount && `${movement.documentCount} justificatif${movement.documentCount > 1 ? 's' : ''}`,
+                    invoice && !movement && state === 'done' && 'hors solde'
+                ].filter(Boolean).join(' · ') %></small>
+                <% if (states[state]) { %><span class="tag <%= state === 'draft' ? 'quiet' : '' %>"><%= states[state] %></span>
+                <% } else if (state === 'cancelled') { %><span class="tag quiet">Annulée</span>
+                <% } else if (account.isAdmin && movement?.linked) { %><span class="bank-mark">Lié à Qonto</span><% } %>
+            </a>
+        </li>
+    <% } %>
+</ul>

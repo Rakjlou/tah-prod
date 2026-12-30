@@ -19,6 +19,8 @@ export interface Transfer {
     completed: boolean;
     /** Vrai si un admin a décidé que le reste ne concerne aucun groupe. */
     setAside: boolean;
+    /** Groupes entre lesquels il est réparti. */
+    bandNames: string[];
 }
 
 interface TransferRow {
@@ -33,6 +35,7 @@ interface TransferRow {
     settled_at: string;
     status: string;
     set_aside_at: string | null;
+    band_names: string;
 }
 
 /**
@@ -46,7 +49,10 @@ const SELECT = `
     SELECT * FROM (
         SELECT q.*, CAST(ROUND(q.amount * 100) AS INTEGER) AS cents,
                COALESCE((SELECT SUM(ABS(${LINK_CENTS})) FROM qonto_transaction_links l
-                         WHERE l.qonto_id = q.qonto_id), 0) AS linked
+                         WHERE l.qonto_id = q.qonto_id), 0) AS linked,
+               (SELECT json_group_array(DISTINCT b.name) FROM qonto_transaction_links l
+                JOIN transactions t ON t.id = l.transaction_id JOIN bands b ON b.id = t.band_id
+                WHERE l.qonto_id = q.qonto_id) AS band_names
         FROM qonto_transactions q
     )`;
 
@@ -69,7 +75,8 @@ function toTransfer(row: TransferRow): Transfer {
         details: row.reference || row.note,
         day: toDay(row.settled_at),
         completed: row.status === 'completed',
-        setAside: row.set_aside_at !== null
+        setAside: row.set_aside_at !== null,
+        bandNames: JSON.parse(row.band_names)
     };
 }
 

@@ -1,0 +1,72 @@
+<%# Données : movements/details.ts. Partagé par la page d'un mouvement et celle de sa facture %>
+<% if (transfers.length > 0) { %>
+    <h2>Sur le compte Qonto</h2>
+    <ul class="list bank">
+        <% for (const transfer of transfers) { %>
+            <li class="row">
+                <% if (transfer.id) { %>
+                    <a href="/virements/<%= transfer.id %>"><%= transfer.label ?? 'Virement' %></a>
+                <% } else { %>
+                    <strong><%= transfer.label ?? 'Virement' %></strong>
+                <% } %>
+                <span class="amount"><%= formatEuros(transfer.cents, true) %></span>
+                <small><span class="bank-mark">Qonto</span> <%= formatDay(transfer.day) %></small>
+            </li>
+        <% } %>
+    </ul>
+    <% if (movement.unpaid > 0) { %><p class="muted">Il reste <%= formatEuros(movement.unpaid) %> à lier à un virement Qonto.</p><% } %>
+<% } %>
+
+<h2>Justificatifs</h2>
+<% if (documents.length > 0) { %>
+    <ul class="list">
+        <% for (const document of documents) { %>
+            <li class="row">
+                <% if (document.driveUrl) { %>
+                    <a href="<%= document.driveUrl %>"><%= document.filename %></a>
+                    <small>Dans Google Drive</small>
+                <% } else { %>
+                    <a href="<%= movementsUrl %>/<%= movement.id %>/justificatifs/<%= document.id %>"><%= document.filename %></a>
+                    <% if (editable) { %>
+                        <form method="post" action="<%= movementsUrl %>/<%= movement.id %>/justificatifs/<%= document.id %>/supprimer" data-confirm="Supprimer ce justificatif ?">
+                            <button class="button" aria-label="Supprimer <%= document.filename %>">Supprimer</button>
+                        </form>
+                    <% } %>
+                <% } %>
+            </li>
+        <% } %>
+    </ul>
+<% } else { %>
+    <p class="muted">Aucun justificatif.</p>
+<% } %>
+<% if (!currentBand.archived) { %>
+    <form class="actions" method="post" action="<%= movementsUrl %>/<%= movement.id %>/justificatifs" enctype="multipart/form-data">
+        <input name="documents" type="file" multiple required aria-label="Fichiers à ajouter">
+        <button class="button">Ajouter</button>
+    </form>
+<% } %>
+
+<% if (editable) { %>
+    <details class="panel spaced" <%= error || !movement.invoiceId ? 'open' : '' %>>
+        <summary><%= movement.invoiceId ? 'Modifier la catégorie, la date ou la description' : 'Modifier' %></summary>
+        <form method="post" action="<%= movementsUrl %>/<%= movement.id %>">
+            <%- include('movement-fields', { locked, isNew: false }) %>
+            <% if (locked) { %><p class="muted">Le montant et le sens viennent <%= movement.linked ? 'du virement lié' : 'de la facture' %>.</p><% } %>
+            <button class="button primary">Enregistrer</button>
+        </form>
+    </details>
+
+    <div class="actions spaced">
+        <% if (account.isAdmin && !movement.validated && (!movement.linked || movement.unpaid === 0)) { %>
+            <form method="post" action="<%= movementsUrl %>/<%= movement.id %>/valider"><button class="button"><%= movement.linked ? 'Valider' : 'Valider sans virement' %></button></form>
+        <% } %>
+        <% if (account.isAdmin && movement.validated && !movement.linked) { %>
+            <form method="post" action="<%= movementsUrl %>/<%= movement.id %>/remettre-en-attente"><button class="button">Remettre en attente</button></form>
+        <% } %>
+        <% if (deletable) { %>
+            <form method="post" action="<%= movementsUrl %>/<%= movement.id %>/supprimer" data-confirm="<%= movement.invoiceId ? 'Retirer le mouvement de cette facture, et ses justificatifs ? Elle ne comptera plus dans le solde.' : 'Supprimer ce mouvement et ses justificatifs ?' %>">
+                <button class="button danger"><%= movement.invoiceId ? 'Retirer le mouvement' : 'Supprimer' %></button>
+            </form>
+        <% } %>
+    </div>
+<% } %>

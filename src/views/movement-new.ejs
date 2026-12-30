@@ -1,11 +1,12 @@
 <h1>Nouveau mouvement</h1>
-<form class="panel" method="post" action="<%= url %>" enctype="multipart/form-data">
-    <%- include('partials/movement-fields', { locked: false }) %>
+<%- include('partials/new-kinds', { current: form.type }) %>
+<form class="panel" method="post" action="<%= movementsUrl %>" enctype="multipart/form-data">
+    <%- include('partials/movement-fields', { locked: false, isNew: true }) %>
     <label class="field">Justificatifs
         <input name="documents" type="file" multiple>
     </label>
     <div class="actions">
         <button class="button primary">Enregistrer<%= account.isAdmin ? ` pour ${currentBand.name}` : '' %></button>
-        <a href="<%= url %>">Annuler</a>
+        <a href="<%= movementsUrl %>">Annuler</a>
     </div>
 </form>

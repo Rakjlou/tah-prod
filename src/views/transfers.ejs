@@ -1,6 +1,7 @@
 <div class="heading">
     <div>
-        <h1>Virements</h1>
+        <h1>Compte Qonto</h1>
+        <p>Le compte bancaire commun à tous les groupes. Chaque virement, reçu ou envoyé, se répartit entre leurs mouvements.</p>
         <small><%= lastRun ? `Lus chez Qonto le ${lastRun}` : 'Pas encore lus chez Qonto' %></small>
     </div>
     <% if (configured) { %>
@@ -23,13 +24,13 @@
 </p>
 
 <% if (transfers.length > 0) { %>
-    <ul class="list">
+    <ul class="list bank">
         <% for (const transfer of transfers) { const isPartial = transfer.remaining > 0 && transfer.remaining < transfer.cents; %>
             <li>
                 <a class="row" href="/virements/<%= transfer.id %>">
                     <strong><%= transfer.label %></strong>
                     <span class="amount <%= transfer.type %>"><%= formatEuros(signedCents(transfer), true) %></span>
-                    <small><%= [formatDay(transfer.day), transfer.details].filter(Boolean).join(' · ') %></small>
+                    <small><span class="bank-mark">Qonto</span> <%= [formatDay(transfer.day), transfer.details, transfer.bandNames.length > 0 && `pour ${transfer.bandNames.join(', ')}`].filter(Boolean).join(' · ') %></small>
                     <% if (isPartial) { %><span class="tag">Reste <%= formatEuros(transfer.remaining) %></span><% } %>
                 </a>
             </li>

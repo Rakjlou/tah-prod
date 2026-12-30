@@ -1,11 +1,11 @@
-<p><a href="/virements">Virements</a></p>
+<p><a href="/virements">Compte Qonto</a></p>
 <h1><%= transfer.label %></h1>
 <p class="balance"><%= formatEuros(signedCents(transfer), true) %></p>
-<small><%= [formatDay(transfer.day), transfer.details].filter(Boolean).join(' · ') %></small>
+<small><span class="bank-mark">Virement Qonto</span> <%= [formatDay(transfer.day), transfer.details].filter(Boolean).join(' · ') %></small>
 <% if (!transfer.completed) { %><p class="notice error spaced">Ce virement a été annulé par la banque.</p><% } %>
 
 <% if (links.length > 0) { %>
-    <h2>Mouvements liés</h2>
+    <h2>Réparti entre les groupes</h2>
     <ul class="list">
         <% for (const link of links) { %>
             <li class="row">
@@ -28,7 +28,7 @@
     <% const exact = candidates.filter((candidate) => candidate.exact), others = candidates.filter((candidate) => !candidate.exact); %>
 
     <% if (exact.length > 0) { %>
-        <h2>Déjà saisi ?</h2>
+        <h2>Déjà saisi par un groupe ?</h2>
         <ul class="list">
             <% for (const { movement, bandName } of exact.slice(0, 5)) { %>
                 <li class="row">
@@ -42,7 +42,7 @@
         </ul>
     <% } %>
 
-    <h2>Créer <%= forms.length > 1 ? 'les mouvements' : 'le mouvement' %></h2>
+    <h2>Attribuer à <%= forms.length > 1 ? 'plusieurs groupes' : 'un groupe' %></h2>
     <form class="panel" method="post" action="/virements/<%= transfer.id %>/attribuer">
         <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
         <input type="hidden" name="remaining" value="<%= transfer.remaining %>">
@@ -72,7 +72,7 @@
             </fieldset>
         <% } %>
         <div class="actions">
-            <button class="button primary">Créer et valider</button>
+            <button class="button primary">Créer <%= forms.length > 1 ? 'les mouvements' : 'le mouvement' %></button>
             <button class="button" name="action" value="ajouter" formnovalidate>Partager avec un autre groupe</button>
             <% if (forms.length > 1) { %><button class="button" name="action" value="retirer" formnovalidate>Retirer la dernière part</button><% } %>
         </div>

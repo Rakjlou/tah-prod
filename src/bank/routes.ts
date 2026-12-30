@@ -34,7 +34,7 @@ export function transferRoutes(db: Database, qonto: QontoClient, sync: QontoSync
     router.get('/', (req, res) => {
         const view = typeof req.query.vue === 'string' && Object.hasOwn(VIEWS, req.query.vue) ? req.query.vue : '';
         renderPage(res, 'transfers', {
-            title: 'Virements',
+            title: 'Compte Qonto',
             section: 'transfers',
             view,
             transfers: listTransfers(db, VIEWS[view]!),

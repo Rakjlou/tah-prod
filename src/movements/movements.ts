@@ -20,6 +20,7 @@ export interface Movement extends MovementInput {
     bandId: number;
     category: string;
     validated: boolean;
+    createdDay: string;
     author: string | null;
     /** Vrai si au moins un virement bancaire est lié à ce mouvement. */
     linked: boolean;
@@ -54,6 +55,7 @@ export interface MovementRow {
     category: string;
     description: string;
     transaction_date: string | null;
+    created_at: string;
     status: 'pending' | 'validated';
     author: string | null;
     linked: number;
@@ -83,6 +85,7 @@ export function toMovement(row: MovementRow): Movement {
         description: row.description,
         day: toDay(row.transaction_date),
         validated: row.status === 'validated',
+        createdDay: toDay(row.created_at) ?? '',
         author: row.author,
         linked: row.linked === 1,
         unpaid: Math.max(0, cents - row.linked_cents),
@@ -95,21 +98,15 @@ export function signedCents({ type, cents }: Pick<MovementInput, 'type' | 'cents
     return type === 'expense' ? -cents : cents;
 }
 
-export function listMovements(db: Database, bandId: number): Movement[] {
+/** Mouvements d'un groupe, ou de tous si aucun n'est précisé. */
+export function listMovements(db: Database, bandId?: number): Movement[] {
     return db
         .all<MovementRow>(
-            `${SELECT_MOVEMENT} WHERE t.band_id = ? ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`,
-            bandId
+            `${SELECT_MOVEMENT} WHERE ?1 IS NULL OR t.band_id = ?1
+             ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`,
+            bandId ?? null
         )
         .map(toMovement);
-}
-
-/** Mouvements de tous les groupes, pour les admins. */
-export function listAllMovements(db: Database): (Movement & { bandName: string })[] {
-    const names = new Map(db.all<{ id: number; name: string }>('SELECT id, name FROM bands').map(({ id, name }) => [id, name]));
-    return db
-        .all<MovementRow>(`${SELECT_MOVEMENT} ORDER BY COALESCE(t.transaction_date, t.created_at) DESC, t.id DESC`)
-        .map((row) => ({ ...toMovement(row), bandName: names.get(row.band_id)! }));
 }
 
 /** Le groupe fait partie de la recherche : on n'atteint jamais le mouvement d'un autre. */
@@ -216,6 +213,11 @@ export function updateMovement(
     });
 }
 
+/** Celui d'une facture s'en va quand elle est annulée. Un admin peut le retirer s'il fait double emploi. */
+export function canDelete(movement: Movement, isAdmin: boolean): boolean {
+    return canEdit(movement, isAdmin) && !movement.linked && (isAdmin || movement.invoiceId === null);
+}
+
 /** Renvoie les fichiers à effacer du disque une fois la suppression enregistrée. */
 export function deleteMovement(db: Database, { bandId, id }: { bandId: number; id: number }, isAdmin: boolean): string[] {
     return db.transaction(() => {
@@ -223,6 +225,9 @@ export function deleteMovement(db: Database, { bandId, id }: { bandId: number; i
         requireEditable(movement, isAdmin);
         if (movement.linked) {
             throw new UserError(409, 'Ce mouvement est lié à un virement : retire le lien avant de le supprimer.');
+        }
+        if (!canDelete(movement, isAdmin)) {
+            throw new UserError(409, "Ce mouvement est celui d'une facture : demande à un admin de l'annuler.");
         }
         const files = db.all<{ stored_name: string }>(
             'SELECT stored_name FROM transaction_documents WHERE transaction_id = ? AND stored_name IS NOT NULL',

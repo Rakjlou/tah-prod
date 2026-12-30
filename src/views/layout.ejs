@@ -9,7 +9,7 @@
     <script src="/static/app.js" defer></script>
 </head>
 <body>
-    <header class="topbar">
+    <header class="topbar<%= section === 'transfers' ? ' bank' : '' %>">
         <div class="topbar-row">
             <a class="brand" href="/">Tah Prod</a>
             <% if (account && account.isAdmin && bandChoices.length > 0) { %>
@@ -34,9 +34,8 @@
                 <% } %>
                 <% const scope = currentBand ? `/groupes/${currentBand.id}` : '', count = (text, number) => number ? `${text} (${number})` : text; %>
                 <% if (account.isAdmin) link('bands', '/groupes', 'Ensemble') %>
-                <% if (account.isAdmin) link('transfers', '/virements', count('Virements', transferCount)) %>
-                <% if (account.isAdmin || currentBand) link('movements', `${scope}/mouvements`, 'Mouvements') %>
-                <% if (account.isAdmin || currentBand) link('invoices', `${scope}/factures`, count('Factures', currentBand ? 0 : requestCount)) %>
+                <% if (account.isAdmin) link('transfers', '/virements', count('Compte Qonto', transferCount)) %>
+                <% if (account.isAdmin || currentBand) link('movements', `${scope}/mouvements`, count('Mouvements', currentBand ? 0 : requestCount)) %>
                 <% if (account.isAdmin && currentBand) link('access', `/groupes/${currentBand.id}/acces`, 'Accès') %>
                 <% if (account.isAdmin) link('settings', '/reglages', 'Réglages') %>
                 <% link('account', '/compte', 'Compte') %>

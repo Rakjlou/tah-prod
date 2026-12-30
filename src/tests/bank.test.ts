@@ -132,12 +132,12 @@ describe('Page des virements', () => {
             await send(member, `/virements/${path}`, share()).expect(403);
         }
         assert.deepEqual(listMovements(test.db, band), []);
-        assert.doesNotMatch((await member.get(`/groupes/${band}/mouvements`)).text, /Virements/);
+        assert.doesNotMatch((await member.get(`/groupes/${band}/mouvements`)).text, /Qonto/);
     });
 
     it('attribue un virement en une étape', async () => {
         const id = addTransfer(test.db, 10);
-        assert.match((await admin.get('/virements')).text, /Virements \(1\)/);
+        assert.match((await admin.get('/virements')).text, /Compte Qonto \(1\)/);
         assert.match((await admin.get(`/virements/${id}`).expect(200)).text, /value="Festival des Rives, Cachet"/);
         await send(admin, `/virements/${id}/attribuer`, share()).expect(303).expect('Location', '/virements');
         assert.partialDeepStrictEqual(listMovements(test.db, band), [{ cents: 1000, validated: true, author: 'admin' }]);

@@ -1,4 +1,8 @@
 <h1><%= title %></h1>
+<% if (!invoice) { %>
+    <%- include('partials/new-kinds', { current: 'invoice' }) %>
+    <p class="muted">La facture et son mouvement se créent ensemble. Le montant compte dans le solde une fois payé.</p>
+<% } %>
 <form class="panel spaced" method="post" action="<%= invoice ? `${url}/${invoice.id}` : url %>">
     <% if (error) { %><p class="notice error" role="alert"><%= error %></p><% } %>
     <h2>Client</h2>
@@ -38,13 +42,24 @@
         <% if (form.lines.length > 1) { %><button class="button" name="action" value="retirer" formnovalidate>Retirer la dernière ligne</button><% } %>
     </div>
     <div class="fields spaced">
+        <label class="field">Catégorie
+            <select name="category" required>
+                <option value="">Choisir</option>
+                <% for (const category of categories) { %><option value="<%= category.id %>" <%= String(category.id) === form.category ? 'selected' : '' %>><%= category.name %></option><% } %>
+            </select>
+        </label>
         <label class="field">Date de la prestation <input name="serviceDay" type="date" value="<%= form.serviceDay %>"></label>
         <label class="field">Délai de paiement, en jours <input name="paymentDays" value="<%= form.paymentDays %>" inputmode="numeric" maxlength="2" required></label>
         <label class="field wide">Note interne, absente de la facture <textarea name="notes" rows="2" maxlength="1000"><%= form.notes %></textarea></label>
     </div>
 
     <div class="actions">
-        <button class="button primary">Enregistrer le brouillon</button>
-        <a href="<%= invoice ? `${url}/${invoice.id}` : url %>">Annuler</a>
+        <% if (account.isAdmin || invoice?.requestedDay) { %>
+            <button class="button primary">Enregistrer le brouillon</button>
+        <% } else { %>
+            <button class="button primary" name="action" value="demander">Enregistrer et demander l'émission</button>
+            <button class="button">Garder en brouillon</button>
+        <% } %>
+        <a href="<%= invoice ? `${url}/${invoice.id}` : movementsUrl %>">Annuler</a>
     </div>
 </form>

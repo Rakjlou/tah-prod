@@ -85,6 +85,14 @@ export const MIGRATIONS: readonly Migration[] = [
         // Seul un admin émet : le groupe lui signale que son brouillon est prêt
         name: 'demande-emission',
         up: (db) => db.exec('ALTER TABLE invoices ADD COLUMN requested_day TEXT')
+    },
+    {
+        // Choisie avec le brouillon, pour le mouvement que l'émission crée
+        name: 'categorie-des-factures',
+        up: (db) =>
+            db.exec(
+                'ALTER TABLE invoices ADD COLUMN category_id INTEGER REFERENCES transaction_categories(id) ON DELETE SET NULL'
+            )
     }
 ];
 

@@ -7,6 +7,8 @@ Qonto issues the invoices (number, PDF, credit notes) and sends them, by email o
 - **Bands** log in to record their movements, attach receipts and prepare invoices. They only see their own data, and nothing they do ever reaches Qonto: they ask an admin to issue an invoice.
 - **Admins** start from an overview of all bands, and do the same for any band without changing account, issue and send invoices, assign Qonto transfers to bands, and manage accounts and settings.
 
+An invoice and the movement awaiting its payment are one line, on one page, from the draft to the payment. What comes from the Qonto account (its section, transfers) has its own colour everywhere.
+
 A movement stays pending, and out of the balance, until bank transfers cover its full amount or an admin validates it by hand.
 
 ## Quick start
@@ -86,6 +88,6 @@ Version 1 (Node.js 22, Google Drive) is the code up to commit `5f6bf2a`.
    ```
 
 6. New invoices follow the numbering of Qonto (`F-2027-001`), a series separate from the one of version 1. The API key needs write access to clients and invoices.
-7. In "Virements", assign the transfers that matter and set the older ones aside.
+7. In "Compte Qonto", assign the transfers that matter and set the older ones aside.
 
 Everyone has to log in again. To go back, stop this version and start version 1 on the copy made at step 2: anything entered in between is lost.

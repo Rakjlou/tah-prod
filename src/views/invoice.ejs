@@ -6,7 +6,7 @@
     // La version 1 numérotait dès le brouillon
     const oldDraft = invoice.status === 'draft' && invoice.number, interrupted = invoice.status === 'draft' && invoice.qontoId;
 %>
-<p><a href="<%= url %>">Factures de <%= currentBand.name %></a></p>
+<p><a href="<%= movementsUrl %>">Mouvements de <%= currentBand.name %></a></p>
 <div class="heading">
     <div>
         <h1><%= title %></h1>
@@ -45,7 +45,7 @@
     <label class="field">Catégorie du mouvement
         <select name="category" required>
             <option value="">Choisir</option>
-            <% for (const category of categories) { %><option value="<%= category.id %>"><%= category.name %></option><% } %>
+            <% for (const category of categories) { %><option value="<%= category.id %>" <%= category.id === invoice.categoryId ? 'selected' : '' %>><%= category.name %></option><% } %>
             <% if (none) { %><option value="aucune">Pas de mouvement</option><% } %>
         </select>
     </label>
@@ -53,11 +53,12 @@
 
 <% if (movement) { %>
     <h2>Paiement</h2>
-    <p><a href="/groupes/<%= movement.bandId %>/mouvements/<%= movement.id %>"><%= movement.description %></a> : <%= movement.validated ? `validé, ${formatDay(movement.day)}` : 'en attente du virement' %>.</p>
+    <p><%= movement.validated ? `Reçu le ${formatDay(movement.day)}, compté dans le solde.` : "En attente. Le montant entrera dans le solde quand un admin l'aura lié au virement reçu." %><%= invoice.status !== 'draft' && movement.category ? ` Catégorie : ${movement.category}.` : '' %></p>
+    <%- include('partials/movement-details') %>
 <% } else if (open && (invoice.status === 'sent' || invoice.status === 'paid')) { %>
     <h2>Paiement</h2>
     <form class="panel" method="post" action="<%= at %>/mouvement">
-        <p>Cette facture n'a pas de mouvement.</p>
+        <p>Cette facture n'a pas de mouvement : elle ne compte pas dans le solde.</p>
         <% categoryField(false) %>
         <button class="button">Créer le mouvement en attente</button>
     </form>
@@ -82,7 +83,7 @@
             </form>
         <% } else { %>
             <form class="panel" method="post" action="<%= at %>/demander">
-                <p>Quand la facture est prête, demande à un admin de l'émettre. Lui seul peut le faire.</p>
+                <p>Quand la facture est prête, demande à un admin de l'émettre. Le mouvement en attente se crée en même temps, tu n'as rien d'autre à saisir.</p>
                 <button class="button primary">Demander l'émission</button>
             </form>
         <% } %>

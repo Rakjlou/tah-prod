@@ -13,6 +13,9 @@
     --negative: light-dark(#b3261e, #ffa59d);
     --waiting: light-dark(#8a4b00, #f3bd6b);
     --waiting-surface: light-dark(#ffefd6, #3a2c14);
+    --bank: light-dark(#8a2468, #f2a6d8);
+    --bank-bar: light-dark(#741d57, #571541);
+    --bank-surface: light-dark(#fbeef6, #32202c);
 
     --radius: 8px;
     --gutter: max(1rem, 50vw - 30rem);
@@ -207,13 +210,24 @@ a.row:hover strong { text-decoration: underline; }
 
 .amount.income { color: var(--positive); }
 
+.amount.cancelled {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
 .tag {
+    justify-self: end;
     padding: .0625rem .5rem;
     background: var(--waiting-surface);
     border-radius: 1rem;
     color: var(--waiting);
     font-size: .875rem;
     white-space: nowrap;
+}
+
+.tag.quiet {
+    background: var(--surface);
+    color: var(--muted);
 }
 
 .tag.done {
@@ -399,4 +413,59 @@ a.row:hover strong { text-decoration: underline; }
     margin-bottom: .5rem;
     padding: 0;
     font-weight: 700;
+}
+
+/* Tout ce qui vient du compte Qonto a sa couleur. Le reste est à Tah Prod */
+
+.topbar.bank { background: var(--bank-bar); }
+
+.list.bank { border-top: 0; }
+
+.list.bank > li {
+    margin-bottom: .5rem;
+    padding-inline: .875rem;
+    background: var(--bank-surface);
+    border: 0;
+    border-left: 4px solid var(--bank);
+    border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.bank-mark {
+    justify-self: end;
+    padding: .0625rem .5rem;
+    border: 1px solid var(--bank);
+    border-radius: 1rem;
+    color: var(--bank);
+    font-size: .8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Choix entre dépense, recette et recette avec facture */
+
+.kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: 1rem 0;
+}
+
+.kinds a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    color: inherit;
+    text-decoration: none;
+}
+
+.kinds a:hover { border-color: var(--accent); }
+
+.kinds [aria-current] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
 }

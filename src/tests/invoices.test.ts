@@ -49,6 +49,7 @@ afterEach(async () => {
 });
 
 const url = (id: number | string = '', bandId = band) => `/groupes/${bandId}/factures${id === '' ? '' : `/${id}`}`;
+const movements = () => `/groupes/${band}/mouvements`;
 const send = (agent: Agent, path: string, values: Record<string, string | string[]> = {}) =>
     agent.post(path).type('form').send(values);
 const fields = (changes: Record<string, string | string[]> = {}) => ({
@@ -60,6 +61,7 @@ const fields = (changes: Record<string, string | string[]> = {}) => ({
     city: 'Marseille',
     country: 'FR',
     paymentDays: '30',
+    category: String(categoryId(test.db, 'Gig')),
     title: ['Concert', 'Déplacement'],
     details: ['Première partie', ''],
     quantity: ['1', '2,5'],
@@ -125,6 +127,8 @@ describe('Brouillon de facture', () => {
             [{ ...one, zip: '' }, /adresse complète/],
             [{ ...one, country: 'XX' }, /pays/],
             [{ ...one, email: 'moi' }, /e-mail/],
+            [{ ...one, category: '' }, /Choisis une catégorie/],
+            [{ ...one, category: String(categoryId(test.db, 'Studio')) }, /Choisis une catégorie/],
             [{ ...one, siret: '123' }, /14 chiffres/],
             [{ ...one, siret: '' }, /SIRET de la structure/],
             [{ ...one, serviceDay: '2026-02-30' }, /date de la prestation/],
@@ -330,9 +334,12 @@ describe('Paiement', () => {
         assert.equal(read(alone).status, 'sent');
     });
 
-    it('supprimer le mouvement laisse la facture à encaisser', async () => {
+    it('un admin peut retirer le mouvement, ce qui laisse la facture à encaisser', async () => {
         const id = await issued();
-        await send(member, `/groupes/${band}/mouvements/${read(id).movementId}/supprimer`).expect(303);
+        const path = `/groupes/${band}/mouvements/${read(id).movementId}/supprimer`;
+        assert.doesNotMatch((await member.get(url(id))).text, /\/supprimer"/);
+        await send(member, path).expect(409);
+        await send(admin, path).expect(303);
         assert.partialDeepStrictEqual(read(id), { status: 'sent', movementId: null });
     });
 });
@@ -532,18 +539,23 @@ describe("Demande d'émission", () => {
 
     it("se signale aux admins jusqu'à l'émission", async () => {
         const id = await draft();
-        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Mouvements \(/);
         await request(id).expect(303);
-        assert.match((await admin.get('/virements')).text, /Factures \(1\)/);
-        assert.doesNotMatch((await member.get(url())).text, /À émettre/);
-        assert.match((await admin.get('/factures')).text, /<h2>À émettre<\/h2>/);
+        assert.match((await admin.get('/virements')).text, /Mouvements \(1\)/);
+        for (const [agent, path, expected] of [
+            [admin, '/mouvements', true],
+            [admin, movements(), true],
+            [member, movements(), false]
+        ] as const) {
+            assert.equal((await agent.get(path)).text.includes('<h2>Factures à émettre</h2>'), expected);
+        }
 
         await request(id, 'ne-plus-demander').expect(303);
-        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Mouvements \(/);
         await request(id).expect(303);
         await issue(id).expect(303);
         assert.equal(read(id).requestedDay, null);
-        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Mouvements \(/);
         await request(id).expect(409);
     });
 
@@ -562,6 +574,79 @@ describe("Demande d'émission", () => {
     });
 });
 
+describe('Facture et mouvement réunis', () => {
+    /** Lignes de la page des mouvements : section, adresse et texte. */
+    const lines = async (agent = member, path = movements()) => {
+        const { text } = await agent.get(path).expect(200);
+        return text.split('<h2>').slice(1).flatMap((section) =>
+            [...section.matchAll(/<a class="row" href="([^"]+)">(.*?)<\/a>/gs)].map(([, href, content]) => ({
+                section: section.slice(0, section.indexOf('<')),
+                href,
+                text: content!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+            }))
+        );
+    };
+
+    it('un seul enregistrement crée la facture, la demande, puis son mouvement, sur une seule ligne', async () => {
+        const id = await draft(member, { action: 'demander' });
+        assert.equal(read(id).requestedDay, today());
+        const only = async (section: string, state: RegExp) => {
+            const all = await lines();
+            assert.deepEqual(all.map(({ href, section }) => [section, href]), [[section, url(id)]]);
+            assert.match(all[0]!.text, state);
+        };
+        await only('En cours', /Mairie des Rives \+850,83 € .*Émission demandée/);
+
+        assert.match((await admin.get(url(id))).text, /selected>Gig</);
+        await issue(id).expect(303);
+        const movement = read(id).movementId!;
+        await only('En cours', /Facture F-1 .*Gig.* À encaisser/);
+        await member.get(`${movements()}/${movement}`).expect(302).expect('Location', url(id));
+        assert.match((await member.get(url(id))).text, new RegExp(`/mouvements/${movement}/justificatifs"`));
+
+        linkMovement(test.db, addTransfer(test.db, 850.83), movement, actor());
+        await only('Passés', /Facture F-1/);
+        assert.match((await member.get(movements())).text, /class="balance">850,83/);
+    });
+
+    it('un total à zéro se corrige avant de demander, sans rien enregistrer', async () => {
+        const page = await send(member, url(), fields({ action: 'demander', unitPrice: ['0', '0'] })).expect(422);
+        assert.match(page.text, /total de la facture est à zéro/);
+        assert.deepEqual(listInvoices(test.db, band), []);
+    });
+
+    it('réunit tous les états, sans perdre ni doubler une ligne', async () => {
+        const drafted = await draft();
+        const cancelled = await issued();
+        await send(admin, `${url(cancelled)}/annuler`).expect(303);
+        const alone = await issued('aucune');
+        await send(admin, `${url(alone)}/payee`).expect(303);
+        const old = await oldInvoice('sent');
+        const pending = addMovement(test.db, band);
+        const validated = addMovement(test.db, band, { validated: true });
+        const other = addBand(test.db, 'Falaises').id;
+        addMovement(test.db, other);
+
+        const all = await lines();
+        const inSection = (name: string) => all.filter(({ section }) => section === name).map(({ href }) => href).sort();
+        assert.deepEqual(inSection('En cours'), [url(drafted), url(old), `${movements()}/${pending}`].sort());
+        assert.deepEqual(inSection('Passés'), [url(cancelled), url(alone), `${movements()}/${validated}`].sort());
+        assert.match(all.find(({ href }) => href === url(alone))!.text, /hors solde/);
+        assert.equal((await lines(member, `${movements()}?vue=factures`)).length, 4);
+        assert.equal((await lines(admin, '/mouvements')).length, 7);
+        await member.get(url()).expect(302).expect('Location', `${movements()}?vue=factures`);
+    });
+
+    it('un brouillon garde sa place si sa catégorie est supprimée', async () => {
+        await send(admin, '/reglages/categories', { name: 'Festival', type: 'income' }).expect(303);
+        const category = categoryId(test.db, 'Festival');
+        const id = await draft(member, { category: String(category) });
+        await send(admin, `/reglages/categories/${category}/supprimer`).expect(303);
+        assert.equal(read(id).categoryId, null);
+        assert.equal((await lines()).length, 1);
+    });
+});
+
 describe('Accès aux factures', () => {
     it("un groupe n'atteint jamais celles d'un autre", async () => {
         const id = await issued();
@@ -575,8 +660,8 @@ describe('Accès aux factures', () => {
             }
         }
         assert.equal(read(id).status, 'sent');
-        await intruder.get('/factures').expect(403);
-        assert.match((await admin.get('/factures').expect(200)).text, /À encaisser : 850,83/);
+        await intruder.get('/mouvements').expect(403);
+        assert.match((await admin.get('/factures').redirects(1).expect(200)).text, /850,83\u00a0€ de factures à encaisser/);
     });
 });
 

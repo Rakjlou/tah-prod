@@ -1,0 +1,10 @@
+<%# current : expense, income ou invoice %>
+<p class="kinds">
+    <% for (const [kind, href, text] of [
+        ['expense', 'mouvements/nouveau', 'Dépense'],
+        ['income', 'mouvements/nouveau?sens=recette', 'Recette'],
+        ['invoice', 'factures/nouvelle', 'Recette avec facture']
+    ]) { %>
+        <a href="/groupes/<%= currentBand.id %>/<%= href %>" <%- kind === current ? 'aria-current="true"' : '' %>><%= text %></a>
+    <% } %>
+</p>

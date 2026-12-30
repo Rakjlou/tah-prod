@@ -1,12 +1,15 @@
 import { Router, type Request, type Response } from 'express';
+import { listBands, type Band } from '../bands/bands.ts';
 import type { Database } from '../db/database.ts';
 import { accountOf, bandOf, openAllBands, requireAdmin } from '../web/access.ts';
 import { idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
 import { UserError } from '../user-error.ts';
+import { movementDetails } from './details.ts';
 import type { DocumentStore } from './documents.ts';
 import { emptyForm, formFrom, parseForm, readForm, type MovementForm } from './form.ts';
+import { listEntries, type Entry } from './ledger.ts';
 import {
     balance,
     canEdit,
@@ -14,10 +17,7 @@ import {
     deleteMovement,
     getMovement,
     hasFixedAmount,
-    listAllMovements,
     listCategories,
-    listLinkedTransfers,
-    listMovements,
     unvalidateMovement,
     updateMovement,
     validateMovement,
@@ -33,29 +33,21 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
     const target = (req: Request, res: Response) => ({ bandId: bandOf(res).id, id: idParam(req, 'id') });
     const uploads = (req: Request) => (Array.isArray(req.files) ? req.files : []);
 
-    router.get('/', (_req, res) => {
-        const movements = listMovements(db, bandOf(res).id);
-        renderPage(res, 'movements', {
-            title: bandOf(res).name,
-            section: 'movements',
-            url: listUrl(res),
-            balance: balance(movements),
-            pending: movements.filter((movement) => !movement.validated),
-            validated: movements.filter((movement) => movement.validated)
-        });
-    });
+    router.get('/', (req, res) => showEntries(db, req, res, bandOf(res)));
 
     const showNewForm = (res: Response, form: MovementForm, error: string | null) =>
         renderPage(res, 'movement-new', {
             title: 'Nouveau mouvement',
             section: 'movements',
-            url: listUrl(res),
-            categories: listCategories(db),
+            movementsUrl: listUrl(res),
+            categories: listCategories(db).filter(({ type }) => type === 'both' || type === form.type),
             form,
             error
         });
 
-    router.get('/nouveau', (_req, res) => showNewForm(res, emptyForm(), null));
+    router.get('/nouveau', (req, res) =>
+        showNewForm(res, { ...emptyForm(), type: req.query.sens === 'recette' ? 'income' : 'expense' }, null)
+    );
 
     router.post('/', documents.receive, (req, res) => {
         const files = uploads(req);
@@ -79,26 +71,19 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
         res.redirect(303, listUrl(res));
     });
 
-    const showMovement = (res: Response, movement: Movement, form: MovementForm, error: string | null) => {
-        const { isAdmin } = accountOf(res);
+    const showMovement = (res: Response, movement: Movement, form?: MovementForm, error?: string) =>
         renderPage(res, 'movement', {
             title: movement.description,
             section: 'movements',
-            url: listUrl(res),
-            movement,
-            form,
-            error,
-            categories: listCategories(db),
-            documents: documents.list(movement.id),
-            transfers: isAdmin ? listLinkedTransfers(db, movement.id) : [],
-            locked: hasFixedAmount(movement),
-            editable: canEdit(movement, isAdmin) && !bandOf(res).archived
+            movementsUrl: listUrl(res),
+            ...movementDetails(db, documents, movement, res, form, error)
         });
-    };
 
     router.get('/:id', (req, res) => {
         const movement = getMovement(db, bandOf(res).id, idParam(req, 'id'));
-        showMovement(res, movement, formFrom(movement), null);
+        // Une facture et son mouvement n'ont qu'une page
+        if (movement.invoiceId) return res.redirect(`/groupes/${movement.bandId}/factures/${movement.invoiceId}`);
+        showMovement(res, movement);
     });
 
     router.post('/:id', (req, res) => {
@@ -188,16 +173,28 @@ export function movementRoutes(db: Database, documents: DocumentStore): Router {
 /** Mouvements de tous les groupes, pour les admins. */
 export function allMovementsRoutes(db: Database): Router {
     const router = Router();
-    router.get('/', openAllBands, (_req, res) => {
-        const movements = listAllMovements(db);
-        renderPage(res, 'movements', {
-            title: 'Tous les mouvements',
-            section: 'movements',
-            url: null,
-            balance: balance(movements),
-            pending: movements.filter((movement) => !movement.validated),
-            validated: movements.filter((movement) => movement.validated)
-        });
-    });
+    router.get('/', openAllBands, (req, res) => showEntries(db, req, res, null));
     return router;
+}
+
+/** Tout ce qui est en cours ou passé, factures comprises, pour un groupe ou pour tous. */
+function showEntries(db: Database, req: Request, res: Response, band: Band | null): void {
+    const all = listEntries(db, band?.id);
+    const view = req.query.vue === 'factures' ? 'factures' : '';
+    const entries = view ? all.filter(({ invoice }) => invoice) : all;
+    // Pour un admin, ce qui l'attend passe avant le reste
+    const toIssue = entries.filter(({ state }) => accountOf(res).isAdmin && state === 'requested');
+    const sum = (some: readonly Entry[]) => some.reduce((total, { cents }) => total + cents, 0);
+    renderPage(res, 'movements', {
+        title: band ? band.name : 'Tous les mouvements',
+        section: 'movements',
+        url: band ? `/groupes/${band.id}/mouvements` : '/mouvements',
+        view,
+        balance: balance(all.flatMap(({ movement }) => movement ?? [])),
+        unpaid: sum(all.filter(({ state }) => state === 'unpaid')),
+        bandNames: band ? null : new Map(listBands(db).map(({ id, name }) => [id, name])),
+        toIssue,
+        open: entries.filter((entry) => entry.open && !toIssue.includes(entry)),
+        done: entries.filter((entry) => !entry.open)
+    });
 }
