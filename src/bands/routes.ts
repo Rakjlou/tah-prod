@@ -6,6 +6,7 @@ import type { DocumentStore } from '../movements/documents.ts';
 import type { QontoInvoices } from '../invoices/qonto-invoices.ts';
 import { invoiceRoutes } from '../invoices/routes.ts';
 import { movementRoutes } from '../movements/routes.ts';
+import type { QontoClient } from '../qonto/client.ts';
 import { UserError } from '../user-error.ts';
 import { bandOf, openBand, refuseWritesWhenArchived, requireAdmin } from '../web/access.ts';
 import { field, idParam } from '../web/forms.ts';
@@ -23,7 +24,7 @@ import {
     setArchived
 } from './bands.ts';
 
-export function bandRoutes(db: Database, documents: DocumentStore, qontoInvoices: QontoInvoices): Router {
+export function bandRoutes(db: Database, documents: DocumentStore, qonto: QontoClient, qontoInvoices: QontoInvoices): Router {
     const router = Router();
 
     router.get('/', requireAdmin, (_req, res) => {
@@ -54,7 +55,7 @@ export function bandRoutes(db: Database, documents: DocumentStore, qontoInvoices
     });
 
     router.use('/:bandId/mouvements', openBand(db), refuseWritesWhenArchived, movementRoutes(db, documents));
-    router.use('/:bandId/factures', openBand(db), refuseWritesWhenArchived, invoiceRoutes(db, documents, qontoInvoices));
+    router.use('/:bandId/factures', openBand(db), refuseWritesWhenArchived, invoiceRoutes(db, documents, qonto, qontoInvoices));
     router.use('/:bandId/acces', openBand(db), requireAdmin, accessRoutes(db));
     return router;
 }

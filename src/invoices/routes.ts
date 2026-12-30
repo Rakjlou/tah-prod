@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listCategories } from '../movements/movements.ts';
+import type { QontoClient } from '../qonto/client.ts';
 import { getInvoiceSettings } from '../settings/settings.ts';
 import { UserError } from '../user-error.ts';
 import { accountOf, bandOf, requireAdmin } from '../web/access.ts';
@@ -16,6 +17,7 @@ import {
     emptyForm,
     formatQuantity,
     formFrom,
+    isEmail,
     MAX_LINES,
     parseForm,
     readForm,
@@ -35,9 +37,10 @@ import {
     type InvoiceKey
 } from './invoices.ts';
 import type { QontoInvoices } from './qonto-invoices.ts';
+import { refreshEinvoice, sendByEmail, sendEinvoice } from './sending.ts';
 
 /** Factures d'un groupe déjà ouvert par openBand, communes au groupe et à l'admin. */
-export function invoiceRoutes(db: Database, documents: DocumentStore, qontoInvoices: QontoInvoices): Router {
+export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: QontoClient, qontoInvoices: QontoInvoices): Router {
     const router = Router();
     const listUrl = (res: Response) => `/groupes/${bandOf(res).id}/factures`;
     const keyOf = (req: Request, res: Response): InvoiceKey => ({ bandId: bandOf(res).id, id: idParam(req, 'id') });
@@ -149,6 +152,32 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qontoInvoi
         const key = keyOf(req, res);
         await qontoInvoices.cancel(key);
         flash(req, 'success', getInvoice(db, key).creditNoteId ? 'Facture annulée par un avoir, à envoyer au client.' : 'Facture annulée.');
+        res.redirect(303, `${listUrl(res)}/${key.id}`);
+    });
+
+    router.post('/:id/envoyer', async (req, res) => {
+        const key = keyOf(req, res);
+        const recipients = field(req, 'recipients').split(/[\s,;]+/).filter(Boolean);
+        const body = field(req, 'message').replace(/\r\n/g, '\n');
+        if (recipients.length === 0 || recipients.length > 10 || !recipients.every(isEmail)) {
+            throw new UserError(422, 'Indique une à dix adresses e-mail valides, séparées par des virgules.');
+        }
+        if (!body || body.length > 2000) throw new UserError(422, 'Écris un message, de 2000 caractères au plus.');
+        await sendByEmail(db, qonto, key, { recipients, body });
+        flash(req, 'success', `E-mail confié à Qonto pour ${recipients.join(', ')}.`);
+        res.redirect(303, `${listUrl(res)}/${key.id}`);
+    });
+
+    router.post('/:id/envoi-electronique', async (req, res) => {
+        const key = keyOf(req, res);
+        await sendEinvoice(db, qonto, key);
+        flash(req, 'success', 'Facture électronique confiée à Qonto. Vérifie son suivi dans quelques minutes.');
+        res.redirect(303, `${listUrl(res)}/${key.id}`);
+    });
+
+    router.post('/:id/suivi', async (req, res) => {
+        const key = keyOf(req, res);
+        flash(req, 'success', `Facture électronique : ${await refreshEinvoice(db, qonto, key)}.`);
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });
 

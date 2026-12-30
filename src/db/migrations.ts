@@ -68,6 +68,18 @@ export const MIGRATIONS: readonly Migration[] = [
                 ALTER TABLE invoices ADD COLUMN credit_note_pdf_name TEXT;
                 CREATE UNIQUE INDEX idx_invoices_qonto_id ON invoices(qonto_id);
             `)
+    },
+    {
+        name: 'envoi-des-factures',
+        up: (db) =>
+            db.exec(`
+                ALTER TABLE invoices ADD COLUMN sent_day TEXT;
+                -- email ou einvoice
+                ALTER TABLE invoices ADD COLUMN sent_via TEXT;
+                ALTER TABLE invoices ADD COLUMN credit_note_sent_day TEXT;
+                -- Dernière étape connue d'une facture électronique
+                ALTER TABLE invoices ADD COLUMN einvoice_status TEXT;
+            `)
     }
 ];
 

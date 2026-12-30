@@ -80,7 +80,7 @@ export function createApp(options: AppOptions): { app: Express; qontoInvoices: Q
         if (account!.band) return res.redirect(`/groupes/${account!.band.id}/mouvements`);
         renderPage(res, 'no-access', { title: 'Tah Prod' });
     });
-    app.use('/groupes', bandRoutes(db, documents, qontoInvoices));
+    app.use('/groupes', bandRoutes(db, documents, qonto, qontoInvoices));
     app.use('/factures', allInvoicesRoutes(db));
     app.use('/virements', transferRoutes(db, qonto, sync));
     app.use('/reglages', settingsRoutes(db, qonto));
