@@ -80,6 +80,11 @@ export const MIGRATIONS: readonly Migration[] = [
                 -- Dernière étape connue d'une facture électronique
                 ALTER TABLE invoices ADD COLUMN einvoice_status TEXT;
             `)
+    },
+    {
+        // Seul un admin émet : le groupe lui signale que son brouillon est prêt
+        name: 'demande-emission',
+        up: (db) => db.exec('ALTER TABLE invoices ADD COLUMN requested_day TEXT')
     }
 ];
 

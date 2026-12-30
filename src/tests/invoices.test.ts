@@ -6,7 +6,7 @@ import { linkMovement, unlink } from '../bank/matching.ts';
 import { addDays, today } from '../dates.ts';
 import { archiveIssued } from '../invoices/archive.ts';
 import { formatQuantity, parseQuantity } from '../invoices/form.ts';
-import { getInvoice, lineCents, listInvoices, type Invoice } from '../invoices/invoices.ts';
+import { contentHash, getInvoice, lineCents, listInvoices, type Invoice } from '../invoices/invoices.ts';
 import { printable } from '../invoices/pdf.ts';
 import { DocumentStore } from '../movements/documents.ts';
 import { findMovement, listMovements } from '../movements/movements.ts';
@@ -71,8 +71,8 @@ const draft = async (agent = member, changes = {}): Promise<number> => {
     return Number(response.headers.location!.split('/').at(-1));
 };
 const read = (id: number): Invoice => getInvoice(test.db, { bandId: band, id });
-const issue = (id: number, category = String(categoryId(test.db, 'Gig')), agent = member) =>
-    send(agent, `${url(id)}/emettre`, { category });
+const issue = (id: number, category = String(categoryId(test.db, 'Gig')), agent = admin) =>
+    send(agent, `${url(id)}/emettre`, { category, seen: contentHash(read(id)) });
 const issued = async (category?: string) => {
     const id = await draft();
     await issue(id, category).expect(303);
@@ -80,7 +80,7 @@ const issued = async (category?: string) => {
 };
 const actor = () => ({ userId: adminId, username: 'admin' });
 const pdf = async (id: number, which = 'pdf') => {
-    const response = await member.get(`${url(id)}/${which}`).buffer(true).parse((res, done) => {
+    const response = await admin.get(`${url(id)}/${which}`).buffer(true).parse((res, done) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => done(null, Buffer.concat(chunks)));
@@ -159,7 +159,7 @@ describe('Émission', () => {
             cents: 85083,
             day: null,
             validated: false,
-            author: 'batteur',
+            author: 'admin',
             description: `Facture F-1, Mairie des Rives`,
             invoiceId: id
         });
@@ -227,8 +227,8 @@ describe('Émission', () => {
             await send(agent, url(id), fields({ name: 'Autre' })).expect(409);
             await agent.get(`${url(id)}/modifier`).expect(409);
             await send(agent, `${url(id)}/supprimer`).expect(409);
-            await issue(id, undefined, agent).expect(409);
         }
+        await issue(id).expect(409);
         assert.equal(read(id).clientName, 'Mairie des Rives');
     });
 
@@ -271,7 +271,7 @@ describe('Émission', () => {
         test.db.run("UPDATE invoices SET invoice_number = 'FAC-2025-007' WHERE id = ?", id);
         await send(member, `${url(id)}/supprimer`).expect(409);
         await issue(id).expect(409);
-        await send(member, `${url(id)}/annuler`).expect(303);
+        await send(admin, `${url(id)}/annuler`).expect(303);
         assert.partialDeepStrictEqual(read(id), { number: 'FAC-2025-007', status: 'cancelled' });
         assert.deepEqual(qonto.writes, []);
     });
@@ -301,7 +301,7 @@ describe('Paiement', () => {
         const id = await issued('aucune');
         await test.qontoInvoices.catchUp();
         qonto.fault = { on: /mark_as_paid/, kind: 'before' };
-        await send(member, `${url(id)}/payee`).expect(303);
+        await send(admin, `${url(id)}/payee`).expect(303);
         await test.qontoInvoices.catchUp();
         await test.qontoInvoices.catchUp();
         assert.equal(qonto.invoices[0]!.status, 'paid');
@@ -321,9 +321,9 @@ describe('Paiement', () => {
 
     it('se marque à la main seulement si aucun mouvement ne le fait', async () => {
         const followed = await issued();
-        await send(member, `${url(followed)}/payee`).expect(409);
+        await send(admin, `${url(followed)}/payee`).expect(409);
         const alone = await issued('aucune');
-        await send(member, `${url(alone)}/payee`).expect(303);
+        await send(admin, `${url(alone)}/payee`).expect(303);
         assert.equal(read(alone).status, 'paid');
         await send(member, `${url(alone)}/non-payee`).expect(403);
         await send(admin, `${url(alone)}/non-payee`).expect(303);
@@ -340,7 +340,7 @@ describe('Paiement', () => {
 describe('Annulation', () => {
     it('crée un avoir, garde la facture et retire son mouvement', async () => {
         const id = await issued();
-        await send(member, `${url(id)}/annuler`).expect(303);
+        await send(admin, `${url(id)}/annuler`).expect(303);
         assert.partialDeepStrictEqual(read(id), { status: 'cancelled', number: 'F-1', creditNoteId: 'avoir-1' });
         assert.deepEqual(listMovements(test.db, band), []);
         assert.equal(qonto.invoices[0]!.status, 'canceled');
@@ -358,16 +358,16 @@ describe('Annulation', () => {
     it('ne crée pas deux avoirs si une réponse se perd', async () => {
         const id = await issued();
         qonto.fault = { on: /credit_notes/, kind: 'after' };
-        await send(member, `${url(id)}/annuler`).expect(502);
+        await send(admin, `${url(id)}/annuler`).expect(502);
         assert.equal(read(id).status, 'sent');
-        await send(member, `${url(id)}/annuler`).expect(303);
+        await send(admin, `${url(id)}/annuler`).expect(303);
         assert.partialDeepStrictEqual(read(id), { status: 'cancelled', creditNoteId: 'avoir-1' });
         assert.equal(qonto.creditNotes.length, 1);
     });
 
     it("d'une facture de la version 1 ne passe pas par Qonto", async () => {
         const id = await oldInvoice('sent');
-        await send(member, `${url(id)}/annuler`).expect(303);
+        await send(admin, `${url(id)}/annuler`).expect(303);
         assert.partialDeepStrictEqual(read(id), { status: 'cancelled', creditNoteId: null });
         assert.deepEqual(qonto.writes, []);
     });
@@ -386,9 +386,9 @@ describe('PDF', () => {
     it('est copié de Qonto dès qu\'il est prêt, une seule fois', async () => {
         qonto.pdfReady = false;
         const id = await issued();
-        assert.match((await member.get(`${url(id)}/pdf`).expect(503)).text, /prépare/);
+        assert.match((await admin.get(`${url(id)}/pdf`).expect(503)).text, /prépare/);
         qonto.draftPdf = true;
-        await member.get(`${url(id)}/pdf`).expect(503);
+        await admin.get(`${url(id)}/pdf`).expect(503);
         qonto.pdfReady = true;
         await test.qontoInvoices.catchUp();
         assert.equal(fs.readdirSync(test.documentsDir).length, 1);
@@ -426,11 +426,11 @@ describe('Envoi au client', () => {
 
     it("part par e-mail, facture ou avoir", async () => {
         const id = await issued();
-        await send(member, `${url(id)}/envoyer`, { ...email, recipients: 'personne' }).expect(422);
-        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        await send(admin, `${url(id)}/envoyer`, { ...email, recipients: 'personne' }).expect(422);
+        await send(admin, `${url(id)}/envoyer`, email).expect(303);
         assert.partialDeepStrictEqual(read(id), { sentDay: today(), sentVia: 'email' });
-        await send(member, `${url(id)}/annuler`).expect(303);
-        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        await send(admin, `${url(id)}/annuler`).expect(303);
+        await send(admin, `${url(id)}/envoyer`, email).expect(303);
         assert.equal(read(id).creditNoteSentDay, today());
         assert.partialDeepStrictEqual(qonto.emails, [
             { about: 'facture-1', send_to: ['mairie@example.org', 'compta@example.org'], email_title: 'Facture F-1' },
@@ -441,21 +441,21 @@ describe('Envoi au client', () => {
     it("prévient si l'e-mail est peut-être parti", async () => {
         const id = await issued();
         qonto.fault = { on: /send$/, kind: 'after' };
-        assert.match((await send(member, `${url(id)}/envoyer`, email).expect(502)).text, /peut-être parti/);
+        assert.match((await send(admin, `${url(id)}/envoyer`, email).expect(502)).text, /peut-être parti/);
         assert.equal(read(id).sentDay, null);
     });
 
     it("n'est possible que pour une facture émise par Qonto", async () => {
         for (const id of [await draft(), await oldInvoice('sent')]) {
-            await send(member, `${url(id)}/envoyer`, email).expect(409);
-            await send(member, `${url(id)}/envoi-electronique`).expect(409);
+            await send(admin, `${url(id)}/envoyer`, email).expect(409);
+            await send(admin, `${url(id)}/envoi-electronique`).expect(409);
         }
         assert.deepEqual(qonto.writes, []);
     });
 
     it('part en facture électronique si le client est dans l\'annuaire, et se suit', async () => {
         const id = await issued();
-        const einvoice = () => send(member, `${url(id)}/envoi-electronique`);
+        const einvoice = () => send(admin, `${url(id)}/envoi-electronique`);
         qonto.einvoicing = 'disabled';
         assert.match((await einvoice().expect(409)).text, /pas activé/);
         qonto.einvoicing = 'enabled';
@@ -467,20 +467,98 @@ describe('Envoi au client', () => {
 
         await einvoice().expect(303);
         assert.equal(read(id).sentVia, 'einvoice');
-        await send(member, `${url(id)}/suivi`).expect(303);
+        await send(admin, `${url(id)}/suivi`).expect(303);
         assert.equal(read(id).einvoiceStatus, 'déposée');
         qonto.invoices[0]!.einvoicing_lifecycle_events.unshift({ status_code: 213, reason: 'SIRET', timestamp: '2026-12-30T10:00:00Z' });
-        await send(member, `${url(id)}/suivi`).expect(303);
+        await send(admin, `${url(id)}/suivi`).expect(303);
         assert.match((await member.get(url(id))).text, /rejetée \(SIRET\)/);
-        await send(member, `${url(id)}/envoyer`, email).expect(303);
+        await send(admin, `${url(id)}/envoyer`, email).expect(303);
         assert.equal(read(id).sentVia, 'einvoice', 'le suivi reste visible');
     });
 
     it('un particulier ne reçoit pas de facture électronique', async () => {
         const id = await draft(member, { kind: 'personne', firstName: 'Ada' });
         await issue(id).expect(303);
-        await send(member, `${url(id)}/envoi-electronique`).expect(409);
+        await send(admin, `${url(id)}/envoi-electronique`).expect(409);
         assert.doesNotMatch((await member.get(url(id))).text, /envoi-electronique/);
+    });
+});
+
+describe('Droits d\'un groupe sur Qonto', () => {
+    const everything = { category: 'aucune', recipients: 'a@example.org', message: 'x' };
+
+    it("aucune de ses actions n'atteint Qonto, dans aucun état de la facture", async () => {
+        const drafted = await draft();
+        const sent = await issued('aucune');
+        const cancelled = await issued('aucune');
+        await send(admin, `${url(cancelled)}/annuler`).expect(303);
+        const old = await oldInvoice('sent');
+        // Un paiement que Qonto ignore encore, et des PDF pas encore copiés
+        test.db.run("UPDATE invoices SET status = 'paid', pdf_name = NULL WHERE id = ?", sent);
+        await test.qontoInvoices.catchUp();
+        test.db.run('UPDATE invoices SET qonto_paid = 0, pdf_name = NULL, credit_note_pdf_name = NULL WHERE qonto_id IS NOT NULL');
+        qonto.requests = [];
+
+        for (const id of [drafted, sent, cancelled, old]) {
+            const before = read(id);
+            for (const action of ['emettre', 'annuler', 'envoyer', 'envoi-electronique', 'suivi', 'payee', 'non-payee']) {
+                await send(member, `${url(id)}/${action}`, { ...everything, seen: contentHash(before) }).expect(403);
+            }
+            assert.deepEqual(read(id), before);
+            const page = (await member.get(url(id)).expect(200)).text;
+            assert.doesNotMatch(page, /\/(emettre|annuler|envoyer|envoi-electronique|suivi|payee|non-payee)"/);
+        }
+        await member.get(`${url(sent)}/pdf`).expect(503);
+        await member.get(`${url(cancelled)}/avoir`).expect(503);
+        await draft();
+        await send(member, `${url(drafted)}/demander`).expect(303);
+        for (const path of ['/virements/actualiser', '/virements/1/lier', '/virements/1/liens/1/retirer', '/virements/1/attribuer', '/reglages/qonto']) {
+            await send(member, path).expect(403);
+        }
+        assert.deepEqual(qonto.requests, []);
+    });
+
+    it('ouvre un PDF déjà copié', async () => {
+        const id = await issued();
+        await test.qontoInvoices.catchUp();
+        qonto.requests = [];
+        await member.get(`${url(id)}/pdf`).expect(200);
+        assert.deepEqual(qonto.requests, []);
+    });
+});
+
+describe("Demande d'émission", () => {
+    const request = (id: number, action = 'demander') => send(member, `${url(id)}/${action}`);
+
+    it("se signale aux admins jusqu'à l'émission", async () => {
+        const id = await draft();
+        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        await request(id).expect(303);
+        assert.match((await admin.get('/virements')).text, /À émettre \(1\)/);
+        assert.doesNotMatch((await member.get(url())).text, /À émettre/);
+        assert.match((await admin.get('/factures')).text, /<h2>À émettre<\/h2>/);
+
+        await request(id, 'ne-plus-demander').expect(303);
+        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        await request(id).expect(303);
+        await issue(id).expect(303);
+        assert.equal(read(id).requestedDay, null);
+        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        await request(id).expect(409);
+    });
+
+    it('est refusée pour une facture à zéro', async () => {
+        await request(await draft(member, { unitPrice: ['0', '0'] })).expect(409);
+    });
+
+    it("l'admin n'émet que ce qu'il a relu", async () => {
+        const id = await draft();
+        const seen = contentHash(read(id));
+        await send(member, url(id), fields({ unitPrice: ['9000', '0,33'] })).expect(303);
+        const category = String(categoryId(test.db, 'Gig'));
+        assert.match((await send(admin, `${url(id)}/emettre`, { category, seen }).expect(409)).text, /modifiée depuis/);
+        assert.deepEqual(qonto.writes, []);
+        assert.match((await admin.get(url(id))).text, new RegExp(contentHash(read(id))));
     });
 });
 
@@ -492,7 +570,7 @@ describe('Accès aux factures', () => {
         const intruder = await logInAs(test.app, 'intrus');
         for (const base of [url(id), url(id, other)]) {
             for (const path of [base, `${base}/pdf`, `${base}/avoir`, `${base}/dupliquer`, `${base}/modifier`]) await intruder.get(path).expect(404);
-            for (const action of ['', '/emettre', '/payee', '/annuler', '/envoyer', '/envoi-electronique', '/suivi', '/supprimer', '/mouvement']) {
+            for (const action of ['', '/demander', '/ne-plus-demander', '/supprimer', '/mouvement']) {
                 await send(intruder, base + action, fields({ category: '1', recipients: 'a@example.org', message: 'x' })).expect(404);
             }
         }

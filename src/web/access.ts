@@ -3,6 +3,7 @@ import type { Account } from '../auth/accounts.ts';
 import { findBand, listBands, type Band, type BandSummary } from '../bands/bands.ts';
 import { countToAssign } from '../bank/transfers.ts';
 import type { Database } from '../db/database.ts';
+import { countRequested } from '../invoices/invoices.ts';
 import { UserError } from '../user-error.ts';
 import { idParam } from './forms.ts';
 
@@ -22,6 +23,8 @@ declare global {
             bandChoices: BandSummary[];
             /** Virements à attribuer, pour les admins. */
             transferCount: number;
+            /** Factures que des groupes demandent d'émettre, pour les admins. */
+            requestCount: number;
         }
     }
 }
@@ -44,6 +47,7 @@ export function loadMenu(db: Database): RequestHandler {
         res.locals.currentBand = (id && findBand(db, id)) || null;
         res.locals.bandChoices = account.isAdmin ? listBands(db).filter((band) => !band.archived) : [];
         res.locals.transferCount = account.isAdmin ? countToAssign(db) : 0;
+        res.locals.requestCount = account.isAdmin ? countRequested(db) : 0;
         next();
     };
 }

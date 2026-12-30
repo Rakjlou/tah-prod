@@ -24,6 +24,7 @@ import {
     type InvoiceForm
 } from './form.ts';
 import {
+    contentHash,
     createDraft,
     createInvoiceMovement,
     deleteDraft,
@@ -32,6 +33,7 @@ import {
     listInvoices,
     requireEditable,
     setPaid,
+    setRequested,
     updateDraft,
     type Invoice,
     type InvoiceKey
@@ -39,7 +41,10 @@ import {
 import type { QontoInvoices } from './qonto-invoices.ts';
 import { refreshEinvoice, sendByEmail, sendEinvoice } from './sending.ts';
 
-/** Factures d'un groupe déjà ouvert par openBand, communes au groupe et à l'admin. */
+/**
+ * Factures d'un groupe déjà ouvert par openBand, communes au groupe et à l'admin.
+ * Tout ce qui parle à Qonto, ou lui sera signalé, est réservé aux admins.
+ */
 export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: QontoClient, qontoInvoices: QontoInvoices): Router {
     const router = Router();
     const listUrl = (res: Response) => `/groupes/${bandOf(res).id}/factures`;
@@ -102,6 +107,7 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
             invoice,
             movement: invoice.movementId ? findMovement(db, invoice.movementId) : null,
             categories: incomeCategories(),
+            seen: contentHash(invoice),
             formatQuantity
         });
     });
@@ -121,41 +127,50 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
         if (id) res.redirect(303, `${listUrl(res)}/${id}`);
     });
 
+    /** Un groupe n'ouvre que la copie déjà gardée : seul un admin va la chercher chez Qonto. */
+    const qontoFile = async (res: Response, invoice: Invoice, which: 'pdfName' | 'creditNotePdfName'): Promise<string> => {
+        if (accountOf(res).isAdmin) return qontoInvoices.file(invoice, which);
+        const name = invoice[which];
+        if (!name) throw new UserError(503, "Ce PDF n'est pas encore disponible. Réessaie dans quelques minutes.");
+        return name;
+    };
+
     router.get('/:id/pdf', async (req, res, next) => {
         const invoice = getInvoice(db, keyOf(req, res));
         if (invoice.status === 'draft' || (invoice.status === 'cancelled' && !invoice.qontoId && !invoice.pdfName)) {
             throw new UserError(404, "Cette facture n'a pas été émise.");
         }
-        const storedName = invoice.qontoId
-            ? await qontoInvoices.file(invoice, 'pdfName')
-            : await archivePdf(db, documents, invoice);
+        const storedName = invoice.qontoId ? await qontoFile(res, invoice, 'pdfName') : await archivePdf(db, documents, invoice);
         documents.send({ filename: `${fileName(invoice)}.pdf`, storedName })(req, res, next);
     });
 
     router.get('/:id/avoir', async (req, res, next) => {
         const invoice = getInvoice(db, keyOf(req, res));
         if (!invoice.creditNoteId) throw new UserError(404, "Cette facture n'a pas d'avoir.");
-        const storedName = await qontoInvoices.file(invoice, 'creditNotePdfName');
+        const storedName = await qontoFile(res, invoice, 'creditNotePdfName');
         documents.send({ filename: `Avoir ${fileName(invoice)}.pdf`, storedName })(req, res, next);
     });
 
-    router.post('/:id/emettre', async (req, res) => {
+    router.post('/:id/emettre', requireAdmin, async (req, res) => {
         const key = keyOf(req, res);
         const category = field(req, 'category');
         if (!category) throw new UserError(422, 'Choisis une catégorie, ou « Pas de mouvement ».');
+        if (field(req, 'seen') !== contentHash(getInvoice(db, key))) {
+            throw new UserError(409, "Cette facture a été modifiée depuis que tu l'as ouverte. Relis-la avant de l'émettre.");
+        }
         const number = await qontoInvoices.issue(key, category === 'aucune' ? null : Number(category) || 0, accountOf(res).username);
         flash(req, 'success', `Facture ${number} émise.${category === 'aucune' ? '' : ' Son mouvement attend le paiement.'}`);
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });
 
-    router.post('/:id/annuler', async (req, res) => {
+    router.post('/:id/annuler', requireAdmin, async (req, res) => {
         const key = keyOf(req, res);
         await qontoInvoices.cancel(key);
         flash(req, 'success', getInvoice(db, key).creditNoteId ? 'Facture annulée par un avoir, à envoyer au client.' : 'Facture annulée.');
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });
 
-    router.post('/:id/envoyer', async (req, res) => {
+    router.post('/:id/envoyer', requireAdmin, async (req, res) => {
         const key = keyOf(req, res);
         const recipients = field(req, 'recipients').split(/[\s,;]+/).filter(Boolean);
         const body = field(req, 'message').replace(/\r\n/g, '\n');
@@ -168,14 +183,14 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });
 
-    router.post('/:id/envoi-electronique', async (req, res) => {
+    router.post('/:id/envoi-electronique', requireAdmin, async (req, res) => {
         const key = keyOf(req, res);
         await sendEinvoice(db, qonto, key);
         flash(req, 'success', 'Facture électronique confiée à Qonto. Vérifie son suivi dans quelques minutes.');
         res.redirect(303, `${listUrl(res)}/${key.id}`);
     });
 
-    router.post('/:id/suivi', async (req, res) => {
+    router.post('/:id/suivi', requireAdmin, async (req, res) => {
         const key = keyOf(req, res);
         flash(req, 'success', `Facture électronique : ${await refreshEinvoice(db, qonto, key)}.`);
         res.redirect(303, `${listUrl(res)}/${key.id}`);
@@ -192,7 +207,15 @@ export function invoiceRoutes(db: Database, documents: DocumentStore, qonto: Qon
     act('mouvement', 'Mouvement créé, en attente du paiement.', (key, req, res) =>
         createInvoiceMovement(db, key, Number(field(req, 'category')) || 0, accountOf(res).username)
     );
-    act('payee', 'Facture marquée payée.', (key) => setPaid(db, key, true));
+    act('demander', "Demande envoyée : un admin va relire et émettre la facture.", (key) => setRequested(db, key, true));
+    act('ne-plus-demander', "Demande d'émission retirée.", (key) => setRequested(db, key, false));
+
+    router.post('/:id/payee', requireAdmin, (req, res) => {
+        const key = keyOf(req, res);
+        setPaid(db, key, true);
+        flash(req, 'success', 'Facture marquée payée.');
+        res.redirect(303, `${listUrl(res)}/${key.id}`);
+    });
 
     router.post('/:id/non-payee', requireAdmin, (req, res) => {
         const key = keyOf(req, res);
@@ -218,7 +241,7 @@ function fileName({ number }: Invoice): string {
 export function allInvoicesRoutes(db: Database): Router {
     const router = Router();
     router.get('/', requireAdmin, (_req, res) => {
-        renderPage(res, 'all-invoices', { title: 'Toutes les factures', section: 'bands', invoices: listAllInvoices(db) });
+        renderPage(res, 'all-invoices', { title: 'Toutes les factures', section: 'all-invoices', invoices: listAllInvoices(db) });
     });
     return router;
 }

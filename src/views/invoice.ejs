@@ -1,5 +1,8 @@
 <%
-    const at = `${url}/${invoice.id}`, open = !currentBand.archived;
+    const at = `${url}/${invoice.id}`, open = !currentBand.archived, admin = account.isAdmin;
+    // Un groupe n'ouvre que les PDF déjà copiés de Qonto
+    const hasPdf = invoice.pdfName || (admin && invoice.qontoId) || (!invoice.qontoId && invoice.status !== 'cancelled');
+    const hasCreditNotePdf = invoice.creditNoteId && (admin || invoice.creditNotePdfName);
     // La version 1 numérotait dès le brouillon
     const oldDraft = invoice.status === 'draft' && invoice.number, interrupted = invoice.status === 'draft' && invoice.qontoId;
 %>
@@ -19,11 +22,12 @@
     <% if (invoice.status === 'cancelled') { %><span>Annulée</span><% } %>
 </div>
 <p class="actions spaced">
-    <% if (invoice.issueDay && (invoice.qontoId || invoice.pdfName || invoice.status !== 'cancelled')) { %><a class="button" href="<%= at %>/pdf" target="_blank">Ouvrir le PDF</a><% } %>
-    <% if (invoice.creditNoteId) { %><a class="button" href="<%= at %>/avoir" target="_blank">Ouvrir l'avoir</a><% } %>
+    <% if (invoice.issueDay && hasPdf) { %><a class="button" href="<%= at %>/pdf" target="_blank">Ouvrir le PDF</a><% } %>
+    <% if (hasCreditNotePdf) { %><a class="button" href="<%= at %>/avoir" target="_blank">Ouvrir l'avoir</a><% } %>
     <% if (open && invoice.status === 'draft' && !oldDraft && !interrupted) { %><a class="button" href="<%= at %>/modifier">Modifier</a><% } %>
     <% if (open && (invoice.status !== 'draft' || oldDraft)) { %><a class="button" href="<%= at %>/dupliquer">Dupliquer</a><% } %>
 </p>
+<% if (invoice.issueDay && !hasPdf && invoice.qontoId) { %><p class="muted">Le PDF sera disponible ici dans quelques minutes.</p><% } %>
 <% if (invoice.status === 'draft') { %><p class="prose"><%= invoice.clientAddress %></p><% } %>
 
 <ul class="list">
@@ -60,18 +64,38 @@
 <% } %>
 
 <% if (open && oldDraft) { %>
-    <p class="notice spaced">Ce brouillon a été numéroté par l'ancienne version. Pour l'émettre, duplique-le puis annule-le.</p>
-    <form class="spaced" method="post" action="<%= at %>/annuler" data-confirm="Annuler ce brouillon ?">
-        <button class="button danger">Annuler le brouillon</button>
-    </form>
+    <p class="notice spaced">Ce brouillon a été numéroté par l'ancienne version. Pour l'émettre, il faut le dupliquer, puis qu'un admin annule celui-ci.</p>
+    <% if (admin) { %>
+        <form class="spaced" method="post" action="<%= at %>/annuler" data-confirm="Annuler ce brouillon ?">
+            <button class="button danger">Annuler le brouillon</button>
+        </form>
+    <% } %>
 <% } else if (open && invoice.status === 'draft') { %>
     <h2>Émettre</h2>
-    <% if (interrupted) { %><p class="notice">L'émission a été interrompue. Relance-la : si Qonto a déjà émis la facture, c'est elle qui sera reprise.</p><% } %>
-    <form class="panel" method="post" action="<%= at %>/emettre" data-confirm="Émettre cette facture ? Son contenu ne pourra plus changer." data-busy="Émission en cours">
-        <p>Qonto donne à la facture son numéro et la date du jour. Un mouvement en attente est créé : elle sera marquée payée quand un admin le liera au virement.</p>
-        <% categoryField(true) %>
-        <button class="button primary">Émettre la facture</button>
-    </form>
+    <% if (!admin) { %>
+        <% if (interrupted) { %>
+            <p>L'émission a été interrompue : un admin doit la relancer.</p>
+        <% } else if (invoice.requestedDay) { %>
+            <form class="panel" method="post" action="<%= at %>/ne-plus-demander">
+                <p>Émission demandée le <%= formatDay(invoice.requestedDay) %>. Un admin va relire la facture et l'émettre. Tu peux encore la modifier d'ici là.</p>
+                <button class="button">Retirer la demande</button>
+            </form>
+        <% } else { %>
+            <form class="panel" method="post" action="<%= at %>/demander">
+                <p>Quand la facture est prête, demande à un admin de l'émettre. Lui seul peut le faire.</p>
+                <button class="button primary">Demander l'émission</button>
+            </form>
+        <% } %>
+    <% } else { %>
+        <% if (invoice.requestedDay) { %><p class="notice">Le groupe demande l'émission depuis le <%= formatDay(invoice.requestedDay) %>.</p><% } %>
+        <% if (interrupted) { %><p class="notice">L'émission a été interrompue. Relance-la : si Qonto a déjà émis la facture, c'est elle qui sera reprise.</p><% } %>
+        <form class="panel" method="post" action="<%= at %>/emettre" data-confirm="Émettre cette facture ? Son contenu ne pourra plus changer." data-busy="Émission en cours">
+            <p>Qonto donne à la facture son numéro et la date du jour. Un mouvement en attente est créé : elle sera marquée payée quand un admin le liera au virement.</p>
+            <input type="hidden" name="seen" value="<%= seen %>">
+            <% categoryField(true) %>
+            <button class="button primary">Émettre la facture</button>
+        </form>
+    <% } %>
     <% if (!interrupted) { %>
         <form class="spaced" method="post" action="<%= at %>/supprimer" data-confirm="Supprimer ce brouillon ?">
             <button class="button danger">Supprimer le brouillon</button>
@@ -80,7 +104,13 @@
 <% } %>
 
 <% const isCreditNote = invoice.status === 'cancelled' && invoice.creditNoteId; %>
-<% if (open && invoice.qontoId && (invoice.status === 'sent' || invoice.status === 'paid' || isCreditNote)) { %>
+<% if (!admin && (invoice.sentDay || invoice.creditNoteSentDay)) { %>
+    <h2>Envoi au client</h2>
+    <% if (invoice.sentDay) { %><p>Facture envoyée le <%= formatDay(invoice.sentDay) %>.</p><% } %>
+    <% if (invoice.sentVia === 'einvoice') { %><p>Facture électronique : <%= invoice.einvoiceStatus ?? 'confiée à Qonto' %>.</p><% } %>
+    <% if (invoice.creditNoteSentDay) { %><p>Avoir envoyé le <%= formatDay(invoice.creditNoteSentDay) %>.</p><% } %>
+<% } %>
+<% if (admin && open && invoice.qontoId && (invoice.status === 'sent' || invoice.status === 'paid' || isCreditNote)) { %>
     <h2><%= isCreditNote ? "Envoyer l'avoir" : 'Envoyer au client' %></h2>
     <% if (isCreditNote ? invoice.creditNoteSentDay : invoice.sentDay) { %>
         <p>Dernier envoi le <%= formatDay(isCreditNote ? invoice.creditNoteSentDay : invoice.sentDay) %>.</p>
@@ -106,10 +136,13 @@
     </details>
 <% } %>
 
-<% if (open && invoice.status === 'sent' && (!movement || movement.validated)) { %>
+<% if (admin && open && invoice.status === 'sent' && (!movement || movement.validated)) { %>
     <form class="spaced" method="post" action="<%= at %>/payee"><button class="button">Marquer payée</button></form>
 <% } %>
-<% if (open && invoice.status === 'sent' && !movement?.validated && !movement?.linked) { %>
+<% if (!admin && open && invoice.status === 'sent') { %>
+    <p class="muted spaced">Une facture émise ne se modifie pas. En cas d'erreur, demande à un admin de l'annuler.</p>
+<% } %>
+<% if (admin && open && invoice.status === 'sent' && !movement?.validated && !movement?.linked) { %>
     <h2>Une erreur ?</h2>
     <% if (invoice.qontoId) { %>
         <p class="muted">Une facture émise ne se modifie pas. L'annuler crée un avoir, à envoyer au client. Tu peux ensuite la dupliquer pour la refaire.</p>
@@ -120,6 +153,6 @@
         <button class="button danger">Annuler la facture</button>
     </form>
 <% } %>
-<% if (open && account.isAdmin && invoice.status === 'paid' && !movement?.validated) { %>
+<% if (admin && open && invoice.status === 'paid' && !movement?.validated) { %>
     <form class="spaced" method="post" action="<%= at %>/non-payee"><button class="button">Remettre à encaisser</button></form>
 <% } %>

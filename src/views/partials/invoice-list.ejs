@@ -8,6 +8,7 @@
                 <span class="amount"><%= formatEuros(invoice.cents) %></span>
                 <small><%= [invoice.bandName, invoice.number, invoice.issueDay && formatDay(invoice.issueDay)].filter(Boolean).join(' · ') %></small>
                 <% if (invoice.status === 'sent') { %><span class="tag"><%= states.sent %></span>
+                <% } else if (invoice.requestedDay) { %><span class="tag">Émission demandée</span>
                 <% } else { %><small><%= states[invoice.status] %></small><% } %>
             </a>
         </li>

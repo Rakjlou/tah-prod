@@ -3,7 +3,7 @@
  * paiement. Qonto fait le reste, voir qonto-invoices.ts : numéro, PDF, avoir.
  * Une fois la facture émise, plus rien ne change sauf son état.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { toDay, today } from '../dates.ts';
 import type { Database } from '../db/database.ts';
 import { centsFromEuros, eurosFromCents, type Cents } from '../money.ts';
@@ -53,6 +53,8 @@ export interface InvoiceSummary {
     /** Nom complet. */
     clientName: string;
     cents: Cents;
+    /** Pour un brouillon, jour où le groupe a demandé à un admin de l'émettre. */
+    requestedDay: string | null;
     /**
      * Identifiant chez Qonto. Un brouillon n'en a un que si son émission a été
      * interrompue : il ne change plus tant qu'elle n'a pas été reprise.
@@ -118,6 +120,7 @@ interface InvoiceRow {
     sent_via: 'email' | 'einvoice' | null;
     credit_note_sent_day: string | null;
     einvoice_status: string | null;
+    requested_day: string | null;
 }
 
 /** La colonne du numéro est obligatoire et unique : un brouillon y met un texte provisoire. */
@@ -132,6 +135,7 @@ function toSummary(row: InvoiceRow): InvoiceSummary {
         issueDay: row.status === 'draft' ? null : toDay(row.issue_date),
         clientName: row.client_name,
         cents: centsFromEuros(row.total_amount),
+        requestedDay: row.status === 'draft' ? row.requested_day : null,
         qontoId: row.qonto_id
     };
 }
@@ -233,14 +237,44 @@ export function deleteDraft(db: Database, key: InvoiceKey): void {
     });
 }
 
+/** Demande à un admin d'émettre un brouillon, ou retire cette demande. */
+export function setRequested(db: Database, key: InvoiceKey, requested: boolean): void {
+    db.transaction(() => {
+        const invoice = getInvoice(db, key);
+        requireEditable(invoice);
+        if (requested) requireComplete(invoice);
+        db.run('UPDATE invoices SET requested_day = ? WHERE id = ?', requested ? today() : null, key.id);
+    });
+}
+
+export function countRequested(db: Database): number {
+    return db.get<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM invoices i JOIN bands b ON b.id = i.band_id
+         WHERE i.status = 'draft' AND i.requested_day IS NOT NULL AND b.archived_at IS NULL`
+    )!.count;
+}
+
+/**
+ * Empreinte de ce qui figure sur la facture. Le groupe peut modifier un brouillon
+ * pendant qu'un admin le relit : l'admin n'émet que ce qu'il a eu sous les yeux.
+ */
+export function contentHash({ client, serviceDay, paymentDays, lines }: Invoice): string {
+    return createHash('sha256').update(JSON.stringify([client, serviceDay, paymentDays, lines])).digest('hex');
+}
+
+function requireComplete(invoice: Invoice): Client {
+    if (!invoice.client) throw new UserError(409, "Complète d'abord le client de cette facture.");
+    if (invoice.cents === 0) throw new UserError(409, 'Le total de la facture est à zéro.');
+    return invoice.client;
+}
+
 /** Vérifie tout ce qui peut l'être avant de parler à Qonto. */
 export function requireIssuable(db: Database, invoice: Invoice, categoryId: number | null): Client {
     if (invoice.status !== 'draft') throw new UserError(409, 'Cette facture est déjà émise.');
     requireNoOldNumber(invoice);
-    if (!invoice.client) throw new UserError(409, "Complète d'abord le client de cette facture.");
-    if (invoice.cents === 0) throw new UserError(409, 'Le total de la facture est à zéro.');
+    const client = requireComplete(invoice);
     if (categoryId !== null) requireIncomeCategory(db, categoryId);
-    return invoice.client;
+    return client;
 }
 
 /** Retient le brouillon créé chez Qonto, avant de le lui faire émettre. */
