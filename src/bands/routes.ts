@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { findAccount, setPassword, type Account } from '../auth/accounts.ts';
 import { generatePassword, hashPassword } from '../auth/passwords.ts';
+import { audit } from '../bank/audit.ts';
 import type { Database } from '../db/database.ts';
 import type { DocumentStore } from '../movements/documents.ts';
 import type { QontoInvoices } from '../invoices/qonto-invoices.ts';
@@ -8,7 +9,7 @@ import { invoiceRoutes } from '../invoices/routes.ts';
 import { movementRoutes } from '../movements/routes.ts';
 import type { QontoClient } from '../qonto/client.ts';
 import { UserError } from '../user-error.ts';
-import { bandOf, openBand, refuseWritesWhenArchived, requireAdmin } from '../web/access.ts';
+import { bandOf, openAllBands, openBand, refuseWritesWhenArchived, requireAdmin } from '../web/access.ts';
 import { field, idParam } from '../web/forms.ts';
 import { renderPage } from '../web/render.ts';
 import { flash } from '../web/session.ts';
@@ -27,11 +28,14 @@ import {
 export function bandRoutes(db: Database, documents: DocumentStore, qonto: QontoClient, qontoInvoices: QontoInvoices): Router {
     const router = Router();
 
-    router.get('/', requireAdmin, (_req, res) => {
+    // Accueil des admins
+    router.get('/', openAllBands, (_req, res) => {
         const bands = listBands(db);
         renderPage(res, 'bands', {
-            title: 'Groupes',
+            title: 'Tous les groupes',
             section: 'bands',
+            balance: bands.reduce((sum, band) => sum + band.balance, 0),
+            findingCount: audit(db).length,
             active: bands.filter((band) => !band.archived),
             archived: bands.filter((band) => band.archived)
         });

@@ -11,6 +11,7 @@ import { allInvoicesRoutes } from './invoices/routes.ts';
 import { formatEuros } from './money.ts';
 import { DocumentStore } from './movements/documents.ts';
 import { signedCents } from './movements/movements.ts';
+import { allMovementsRoutes } from './movements/routes.ts';
 import { QontoClient, type QontoKey } from './qonto/client.ts';
 import { settingsRoutes } from './settings/routes.ts';
 import { loadMenu } from './web/access.ts';
@@ -77,11 +78,12 @@ export function createApp(options: AppOptions): { app: Express; qontoInvoices: Q
     });
     app.get('/', (_req, res) => {
         const { account } = res.locals;
-        if (account!.isAdmin) return res.redirect('/virements');
+        if (account!.isAdmin) return res.redirect('/groupes');
         if (account!.band) return res.redirect(`/groupes/${account!.band.id}/mouvements`);
         renderPage(res, 'no-access', { title: 'Tah Prod' });
     });
     app.use('/groupes', bandRoutes(db, documents, qonto, qontoInvoices));
+    app.use('/mouvements', allMovementsRoutes(db));
     app.use('/factures', allInvoicesRoutes(db));
     app.use('/virements', transferRoutes(db, qonto, sync));
     app.use('/reglages', settingsRoutes(db, qonto));

@@ -175,8 +175,24 @@ describe('Accès aux groupes', () => {
     it("le menu de l'admin garde le dernier groupe ouvert", async () => {
         await admin.get(`/groupes/ouvrir?groupe=${otherBand}`).expect(302).expect('Location', url('', otherBand));
         await admin.get(url('', otherBand)).expect(200);
-        const page = await admin.get('/groupes').expect(200);
-        assert.match(page.text, new RegExp(`value="${otherBand}" selected`));
+        const selected = new RegExp(`value="${otherBand}" selected`);
+        assert.match((await admin.get('/virements').expect(200)).text, selected);
+        await admin.get('/groupes/ouvrir?groupe=').expect(302).expect('Location', '/groupes');
+        await admin.get('/groupes').expect(200);
+        assert.doesNotMatch((await admin.get('/virements')).text, selected);
+    });
+
+    it('la vue globale réunit tous les groupes, pour les admins seulement', async () => {
+        addMovement(test.db, band, { euros: 10, validated: true });
+        addMovement(test.db, otherBand, { type: 'income', euros: 25.5, validated: true });
+        addMovement(test.db, otherBand, { euros: 99 });
+        for (const path of ['/groupes', '/mouvements']) {
+            assert.match((await admin.get(path).expect(200)).text, /class="balance">15,50\u00a0€/);
+            await member.get(path).expect(403);
+        }
+        const { text } = await admin.get('/mouvements');
+        for (const id of [band, otherBand]) assert.match(text, new RegExp(`/groupes/${id}/mouvements/`));
+        assert.match((await admin.get('/groupes')).text, /Mouvements en attente<\/strong><span class="tag">1</);
     });
 });
 

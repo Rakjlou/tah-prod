@@ -532,18 +532,18 @@ describe("Demande d'émission", () => {
 
     it("se signale aux admins jusqu'à l'émission", async () => {
         const id = await draft();
-        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
         await request(id).expect(303);
-        assert.match((await admin.get('/virements')).text, /À émettre \(1\)/);
+        assert.match((await admin.get('/virements')).text, /Factures \(1\)/);
         assert.doesNotMatch((await member.get(url())).text, /À émettre/);
         assert.match((await admin.get('/factures')).text, /<h2>À émettre<\/h2>/);
 
         await request(id, 'ne-plus-demander').expect(303);
-        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
         await request(id).expect(303);
         await issue(id).expect(303);
         assert.equal(read(id).requestedDay, null);
-        assert.doesNotMatch((await admin.get('/virements')).text, /À émettre/);
+        assert.doesNotMatch((await admin.get('/virements')).text, /Factures \(/);
         await request(id).expect(409);
     });
 
